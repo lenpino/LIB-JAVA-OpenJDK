@@ -3,7 +3,7 @@
 | Fase | Objetivo |
 |---|---|
 | F0 | Inicialización y reconstrucción del port original. [Cerrada con limitaciones documentadas](../baseline/F0/cierre.md). |
-| F1 | Investigación y validación de mecanismos nativos mediante sondas. |
+| F1 | Investigación y validación de mecanismos nativos mediante sondas. [Cierre técnico entregado](../investigacion/F1-cierre.md). |
 | F2 | HotSpot Core nativo sin Odin. |
 | F3 | Core JDK nativo sin Odin. |
 | F4 | Incorporación y validación de HotSpot JIT, C1 y C2. |
@@ -12,4 +12,4 @@
 | F7 | Componentes restantes, multimedia, auditoría y distribución de OpenJDK 6. |
 | F8 | Evolución hacia versiones posteriores de OpenJDK. |
 
-El inicio de F1 requiere autorización del propietario.
+El propietario revisa el cierre de F1 y autoriza F2 por separado. [SPEC-F1](../especificaciones/F1-sondas-nativas.md)

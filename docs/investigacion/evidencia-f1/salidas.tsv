@@ -1,0 +1,453 @@
+captura	archivo	salida
+jdkf1audit-a	matrix.log	group=mem rc=0
+jdkf1audit-a	matrix.log	group=thr rc=0
+jdkf1audit-a	matrix.log	group=abi rc=0
+jdkf1audit-a	mem.log	iteration=1
+jdkf1audit-a	mem.log	PASS F1-MEM basic
+jdkf1audit-a	mem.log	PASS F1-MEM placement
+jdkf1audit-a	mem.log	scenario=placement rc=0
+jdkf1audit-a	mem.log	PASS F1-MEM exact
+jdkf1audit-a	mem.log	scenario=exact rc=0
+jdkf1audit-a	mem.log	iteration=2
+jdkf1audit-a	mem.log	PASS F1-MEM basic
+jdkf1audit-a	mem.log	PASS F1-MEM placement
+jdkf1audit-a	mem.log	scenario=placement rc=0
+jdkf1audit-a	mem.log	PASS F1-MEM exact
+jdkf1audit-a	mem.log	scenario=exact rc=0
+jdkf1audit-a	mem.log	iteration=3
+jdkf1audit-a	mem.log	PASS F1-MEM basic
+jdkf1audit-a	mem.log	PASS F1-MEM placement
+jdkf1audit-a	mem.log	scenario=placement rc=0
+jdkf1audit-a	mem.log	PASS F1-MEM exact
+jdkf1audit-a	mem.log	scenario=exact rc=0
+jdkf1audit-a	thr.log	iteration=1
+jdkf1audit-a	thr.log	cpus=6 stack-bytes=65536 increments-per-worker=1024
+jdkf1audit-a	thr.log	event-control posts=1 result=pass
+jdkf1audit-a	thr.log	suspended-start ready=640 join=294 resume=0
+jdkf1audit-a	thr.log	already-runnable resume=90
+jdkf1audit-a	thr.log	round=0 workers=1 counter=1024 main-tls=0x10000
+jdkf1audit-a	thr.log	round=1 workers=4 counter=4096 main-tls=0x10001
+jdkf1audit-a	thr.log	round=2 workers=4 counter=4096 main-tls=0x10002
+jdkf1audit-a	thr.log	round=3 workers=4 counter=4096 main-tls=0x10003
+jdkf1audit-a	thr.log	round=4 workers=4 counter=4096 main-tls=0x10004
+jdkf1audit-a	thr.log	round=5 workers=4 counter=4096 main-tls=0x10005
+jdkf1audit-a	thr.log	round=6 workers=4 counter=4096 main-tls=0x10006
+jdkf1audit-a	thr.log	round=7 workers=4 counter=4096 main-tls=0x10007
+jdkf1audit-a	thr.log	round=8 workers=4 counter=4096 main-tls=0x10008
+jdkf1audit-a	thr.log	PASS F1-HIL F1-TLS
+jdkf1audit-a	thr.log	iteration=2
+jdkf1audit-a	thr.log	cpus=6 stack-bytes=65536 increments-per-worker=1024
+jdkf1audit-a	thr.log	event-control posts=1 result=pass
+jdkf1audit-a	thr.log	suspended-start ready=640 join=294 resume=0
+jdkf1audit-a	thr.log	already-runnable resume=90
+jdkf1audit-a	thr.log	round=0 workers=1 counter=1024 main-tls=0x10000
+jdkf1audit-a	thr.log	round=1 workers=4 counter=4096 main-tls=0x10001
+jdkf1audit-a	thr.log	round=2 workers=4 counter=4096 main-tls=0x10002
+jdkf1audit-a	thr.log	round=3 workers=4 counter=4096 main-tls=0x10003
+jdkf1audit-a	thr.log	round=4 workers=4 counter=4096 main-tls=0x10004
+jdkf1audit-a	thr.log	round=5 workers=4 counter=4096 main-tls=0x10005
+jdkf1audit-a	thr.log	round=6 workers=4 counter=4096 main-tls=0x10006
+jdkf1audit-a	thr.log	round=7 workers=4 counter=4096 main-tls=0x10007
+jdkf1audit-a	thr.log	round=8 workers=4 counter=4096 main-tls=0x10008
+jdkf1audit-a	thr.log	PASS F1-HIL F1-TLS
+jdkf1audit-a	thr.log	iteration=3
+jdkf1audit-a	thr.log	cpus=6 stack-bytes=65536 increments-per-worker=1024
+jdkf1audit-a	thr.log	event-control posts=1 result=pass
+jdkf1audit-a	thr.log	suspended-start ready=640 join=294 resume=0
+jdkf1audit-a	thr.log	already-runnable resume=90
+jdkf1audit-a	thr.log	round=0 workers=1 counter=1024 main-tls=0x10000
+jdkf1audit-a	thr.log	round=1 workers=4 counter=4096 main-tls=0x10001
+jdkf1audit-a	thr.log	round=2 workers=4 counter=4096 main-tls=0x10002
+jdkf1audit-a	thr.log	round=3 workers=4 counter=4096 main-tls=0x10003
+jdkf1audit-a	thr.log	round=4 workers=4 counter=4096 main-tls=0x10004
+jdkf1audit-a	thr.log	round=5 workers=4 counter=4096 main-tls=0x10005
+jdkf1audit-a	thr.log	round=6 workers=4 counter=4096 main-tls=0x10006
+jdkf1audit-a	thr.log	round=7 workers=4 counter=4096 main-tls=0x10007
+jdkf1audit-a	thr.log	round=8 workers=4 counter=4096 main-tls=0x10008
+jdkf1audit-a	thr.log	PASS F1-HIL F1-TLS
+jdkf1audit-a	abi.log	iteration=1
+jdkf1audit-a	abi.log	dll-lifecycle attach
+jdkf1audit-a	abi.log	dll-lifecycle detach
+jdkf1audit-a	abi.log	dll-lifecycle attach
+jdkf1audit-a	abi.log	dll-lifecycle detach
+jdkf1audit-a	abi.log	PASS F1-ABI F1-TLS-DLL
+jdkf1audit-a	abi.log	iteration=2
+jdkf1audit-a	abi.log	dll-lifecycle attach
+jdkf1audit-a	abi.log	dll-lifecycle detach
+jdkf1audit-a	abi.log	dll-lifecycle attach
+jdkf1audit-a	abi.log	dll-lifecycle detach
+jdkf1audit-a	abi.log	PASS F1-ABI F1-TLS-DLL
+jdkf1audit-a	abi.log	iteration=3
+jdkf1audit-a	abi.log	dll-lifecycle attach
+jdkf1audit-a	abi.log	dll-lifecycle detach
+jdkf1audit-a	abi.log	dll-lifecycle attach
+jdkf1audit-a	abi.log	dll-lifecycle detach
+jdkf1audit-a	abi.log	PASS F1-ABI F1-TLS-DLL
+jdkf1audit-b	matrix.log	group=mem rc=0
+jdkf1audit-b	matrix.log	group=thr rc=0
+jdkf1audit-b	matrix.log	group=abi rc=0
+jdkf1audit-b	mem.log	iteration=1
+jdkf1audit-b	mem.log	PASS F1-MEM basic
+jdkf1audit-b	mem.log	PASS F1-MEM placement
+jdkf1audit-b	mem.log	scenario=placement rc=0
+jdkf1audit-b	mem.log	PASS F1-MEM exact
+jdkf1audit-b	mem.log	scenario=exact rc=0
+jdkf1audit-b	mem.log	iteration=2
+jdkf1audit-b	mem.log	PASS F1-MEM basic
+jdkf1audit-b	mem.log	PASS F1-MEM placement
+jdkf1audit-b	mem.log	scenario=placement rc=0
+jdkf1audit-b	mem.log	PASS F1-MEM exact
+jdkf1audit-b	mem.log	scenario=exact rc=0
+jdkf1audit-b	mem.log	iteration=3
+jdkf1audit-b	mem.log	PASS F1-MEM basic
+jdkf1audit-b	mem.log	PASS F1-MEM placement
+jdkf1audit-b	mem.log	scenario=placement rc=0
+jdkf1audit-b	mem.log	PASS F1-MEM exact
+jdkf1audit-b	mem.log	scenario=exact rc=0
+jdkf1audit-b	thr.log	iteration=1
+jdkf1audit-b	thr.log	cpus=6 stack-bytes=65536 increments-per-worker=1024
+jdkf1audit-b	thr.log	event-control posts=1 result=pass
+jdkf1audit-b	thr.log	suspended-start ready=640 join=294 resume=0
+jdkf1audit-b	thr.log	already-runnable resume=90
+jdkf1audit-b	thr.log	round=0 workers=1 counter=1024 main-tls=0x10000
+jdkf1audit-b	thr.log	round=1 workers=4 counter=4096 main-tls=0x10001
+jdkf1audit-b	thr.log	round=2 workers=4 counter=4096 main-tls=0x10002
+jdkf1audit-b	thr.log	round=3 workers=4 counter=4096 main-tls=0x10003
+jdkf1audit-b	thr.log	round=4 workers=4 counter=4096 main-tls=0x10004
+jdkf1audit-b	thr.log	round=5 workers=4 counter=4096 main-tls=0x10005
+jdkf1audit-b	thr.log	round=6 workers=4 counter=4096 main-tls=0x10006
+jdkf1audit-b	thr.log	round=7 workers=4 counter=4096 main-tls=0x10007
+jdkf1audit-b	thr.log	round=8 workers=4 counter=4096 main-tls=0x10008
+jdkf1audit-b	thr.log	PASS F1-HIL F1-TLS
+jdkf1audit-b	thr.log	iteration=2
+jdkf1audit-b	thr.log	cpus=6 stack-bytes=65536 increments-per-worker=1024
+jdkf1audit-b	thr.log	event-control posts=1 result=pass
+jdkf1audit-b	thr.log	suspended-start ready=640 join=294 resume=0
+jdkf1audit-b	thr.log	already-runnable resume=90
+jdkf1audit-b	thr.log	round=0 workers=1 counter=1024 main-tls=0x10000
+jdkf1audit-b	thr.log	round=1 workers=4 counter=4096 main-tls=0x10001
+jdkf1audit-b	thr.log	round=2 workers=4 counter=4096 main-tls=0x10002
+jdkf1audit-b	thr.log	round=3 workers=4 counter=4096 main-tls=0x10003
+jdkf1audit-b	thr.log	round=4 workers=4 counter=4096 main-tls=0x10004
+jdkf1audit-b	thr.log	round=5 workers=4 counter=4096 main-tls=0x10005
+jdkf1audit-b	thr.log	round=6 workers=4 counter=4096 main-tls=0x10006
+jdkf1audit-b	thr.log	round=7 workers=4 counter=4096 main-tls=0x10007
+jdkf1audit-b	thr.log	round=8 workers=4 counter=4096 main-tls=0x10008
+jdkf1audit-b	thr.log	PASS F1-HIL F1-TLS
+jdkf1audit-b	thr.log	iteration=3
+jdkf1audit-b	thr.log	cpus=6 stack-bytes=65536 increments-per-worker=1024
+jdkf1audit-b	thr.log	event-control posts=1 result=pass
+jdkf1audit-b	thr.log	suspended-start ready=640 join=294 resume=0
+jdkf1audit-b	thr.log	already-runnable resume=90
+jdkf1audit-b	thr.log	round=0 workers=1 counter=1024 main-tls=0x10000
+jdkf1audit-b	thr.log	round=1 workers=4 counter=4096 main-tls=0x10001
+jdkf1audit-b	thr.log	round=2 workers=4 counter=4096 main-tls=0x10002
+jdkf1audit-b	thr.log	round=3 workers=4 counter=4096 main-tls=0x10003
+jdkf1audit-b	thr.log	round=4 workers=4 counter=4096 main-tls=0x10004
+jdkf1audit-b	thr.log	round=5 workers=4 counter=4096 main-tls=0x10005
+jdkf1audit-b	thr.log	round=6 workers=4 counter=4096 main-tls=0x10006
+jdkf1audit-b	thr.log	round=7 workers=4 counter=4096 main-tls=0x10007
+jdkf1audit-b	thr.log	round=8 workers=4 counter=4096 main-tls=0x10008
+jdkf1audit-b	thr.log	PASS F1-HIL F1-TLS
+jdkf1audit-b	abi.log	iteration=1
+jdkf1audit-b	abi.log	dll-lifecycle attach
+jdkf1audit-b	abi.log	dll-lifecycle detach
+jdkf1audit-b	abi.log	dll-lifecycle attach
+jdkf1audit-b	abi.log	dll-lifecycle detach
+jdkf1audit-b	abi.log	PASS F1-ABI F1-TLS-DLL
+jdkf1audit-b	abi.log	iteration=2
+jdkf1audit-b	abi.log	dll-lifecycle attach
+jdkf1audit-b	abi.log	dll-lifecycle detach
+jdkf1audit-b	abi.log	dll-lifecycle attach
+jdkf1audit-b	abi.log	dll-lifecycle detach
+jdkf1audit-b	abi.log	PASS F1-ABI F1-TLS-DLL
+jdkf1audit-b	abi.log	iteration=3
+jdkf1audit-b	abi.log	dll-lifecycle attach
+jdkf1audit-b	abi.log	dll-lifecycle detach
+jdkf1audit-b	abi.log	dll-lifecycle attach
+jdkf1audit-b	abi.log	dll-lifecycle detach
+jdkf1audit-b	abi.log	PASS F1-ABI F1-TLS-DLL
+jdkf1exc-e	build.log	iteration=1
+jdkf1exc-e	build.log	chain nested=21 after-removal=1
+jdkf1exc-e	build.log	PASS F1-EXC chain
+jdkf1exc-e	build.log	scenario=chain rc=0
+jdkf1exc-e	build.log	thread worker-rc=0 worker=3 main=1
+jdkf1exc-e	build.log	PASS F1-EXC thread
+jdkf1exc-e	build.log	scenario=thread rc=0
+jdkf1exc-e	build.log	guard iteration=1 hits=1 flags=0x10013 value=1
+jdkf1exc-e	build.log	guard iteration=2 hits=1 flags=0x10013 value=2
+jdkf1exc-e	build.log	PASS F1-EXC guard
+jdkf1exc-e	build.log	scenario=guard rc=0
+jdkf1exc-e	build.log	child scenario=stack-control-child pid=1950 observed=1950 termination=0 result=0
+jdkf1exc-e	build.log	PASS F1-EXC stack-control
+jdkf1exc-e	build.log	scenario=stack-control rc=0
+jdkf1exc-e	build.log	LIBC: Killed by SIGSEGV
+jdkf1exc-e	build.log	child scenario=unhandled-child pid=1952 observed=1952 termination=0 result=127
+jdkf1exc-e	build.log	PASS F1-EXC unhandled
+jdkf1exc-e	build.log	scenario=unhandled rc=0
+jdkf1exc-e	build.log	child scenario=stack-child pid=1954 observed=1954 termination=4 result=5
+jdkf1exc-e	build.log	PASS F1-EXC stack
+jdkf1exc-e	build.log	scenario=stack rc=0
+jdkf1exc-e	build.log	iteration=2
+jdkf1exc-e	build.log	chain nested=21 after-removal=1
+jdkf1exc-e	build.log	PASS F1-EXC chain
+jdkf1exc-e	build.log	scenario=chain rc=0
+jdkf1exc-e	build.log	thread worker-rc=0 worker=3 main=1
+jdkf1exc-e	build.log	PASS F1-EXC thread
+jdkf1exc-e	build.log	scenario=thread rc=0
+jdkf1exc-e	build.log	guard iteration=1 hits=1 flags=0x10013 value=1
+jdkf1exc-e	build.log	guard iteration=2 hits=1 flags=0x10013 value=2
+jdkf1exc-e	build.log	PASS F1-EXC guard
+jdkf1exc-e	build.log	scenario=guard rc=0
+jdkf1exc-e	build.log	child scenario=stack-control-child pid=1959 observed=1959 termination=0 result=0
+jdkf1exc-e	build.log	PASS F1-EXC stack-control
+jdkf1exc-e	build.log	scenario=stack-control rc=0
+jdkf1exc-e	build.log	LIBC: Killed by SIGSEGV
+jdkf1exc-e	build.log	child scenario=unhandled-child pid=1961 observed=1961 termination=0 result=127
+jdkf1exc-e	build.log	PASS F1-EXC unhandled
+jdkf1exc-e	build.log	scenario=unhandled rc=0
+jdkf1exc-e	build.log	child scenario=stack-child pid=1963 observed=1963 termination=4 result=5
+jdkf1exc-e	build.log	PASS F1-EXC stack
+jdkf1exc-e	build.log	scenario=stack rc=0
+jdkf1exc-e	build.log	iteration=3
+jdkf1exc-e	build.log	chain nested=21 after-removal=1
+jdkf1exc-e	build.log	PASS F1-EXC chain
+jdkf1exc-e	build.log	scenario=chain rc=0
+jdkf1exc-e	build.log	thread worker-rc=0 worker=3 main=1
+jdkf1exc-e	build.log	PASS F1-EXC thread
+jdkf1exc-e	build.log	scenario=thread rc=0
+jdkf1exc-e	build.log	guard iteration=1 hits=1 flags=0x10013 value=1
+jdkf1exc-e	build.log	guard iteration=2 hits=1 flags=0x10013 value=2
+jdkf1exc-e	build.log	PASS F1-EXC guard
+jdkf1exc-e	build.log	scenario=guard rc=0
+jdkf1exc-e	build.log	child scenario=stack-control-child pid=1968 observed=1968 termination=0 result=0
+jdkf1exc-e	build.log	PASS F1-EXC stack-control
+jdkf1exc-e	build.log	scenario=stack-control rc=0
+jdkf1exc-e	build.log	LIBC: Killed by SIGSEGV
+jdkf1exc-e	build.log	child scenario=unhandled-child pid=1970 observed=1970 termination=0 result=127
+jdkf1exc-e	build.log	PASS F1-EXC unhandled
+jdkf1exc-e	build.log	scenario=unhandled rc=0
+jdkf1exc-e	build.log	child scenario=stack-child pid=1972 observed=1972 termination=4 result=5
+jdkf1exc-e	build.log	PASS F1-EXC stack
+jdkf1exc-e	build.log	scenario=stack rc=0
+jdkf1exc-f	build.log	iteration=1
+jdkf1exc-f	build.log	chain nested=21 after-removal=1
+jdkf1exc-f	build.log	PASS F1-EXC chain
+jdkf1exc-f	build.log	scenario=chain rc=0
+jdkf1exc-f	build.log	thread worker-rc=0 worker=3 main=1
+jdkf1exc-f	build.log	PASS F1-EXC thread
+jdkf1exc-f	build.log	scenario=thread rc=0
+jdkf1exc-f	build.log	guard iteration=1 hits=1 flags=0x10013 value=1
+jdkf1exc-f	build.log	guard iteration=2 hits=1 flags=0x10013 value=2
+jdkf1exc-f	build.log	PASS F1-EXC guard
+jdkf1exc-f	build.log	scenario=guard rc=0
+jdkf1exc-f	build.log	child scenario=stack-control-child pid=2070 observed=2070 termination=0 result=0
+jdkf1exc-f	build.log	PASS F1-EXC stack-control
+jdkf1exc-f	build.log	scenario=stack-control rc=0
+jdkf1exc-f	build.log	LIBC: Killed by SIGSEGV
+jdkf1exc-f	build.log	child scenario=unhandled-child pid=2072 observed=2072 termination=0 result=127
+jdkf1exc-f	build.log	PASS F1-EXC unhandled
+jdkf1exc-f	build.log	scenario=unhandled rc=0
+jdkf1exc-f	build.log	child scenario=stack-child pid=2074 observed=2074 termination=4 result=5
+jdkf1exc-f	build.log	PASS F1-EXC stack
+jdkf1exc-f	build.log	scenario=stack rc=0
+jdkf1exc-f	build.log	iteration=2
+jdkf1exc-f	build.log	chain nested=21 after-removal=1
+jdkf1exc-f	build.log	PASS F1-EXC chain
+jdkf1exc-f	build.log	scenario=chain rc=0
+jdkf1exc-f	build.log	thread worker-rc=0 worker=3 main=1
+jdkf1exc-f	build.log	PASS F1-EXC thread
+jdkf1exc-f	build.log	scenario=thread rc=0
+jdkf1exc-f	build.log	guard iteration=1 hits=1 flags=0x10013 value=1
+jdkf1exc-f	build.log	guard iteration=2 hits=1 flags=0x10013 value=2
+jdkf1exc-f	build.log	PASS F1-EXC guard
+jdkf1exc-f	build.log	scenario=guard rc=0
+jdkf1exc-f	build.log	child scenario=stack-control-child pid=2079 observed=2079 termination=0 result=0
+jdkf1exc-f	build.log	PASS F1-EXC stack-control
+jdkf1exc-f	build.log	scenario=stack-control rc=0
+jdkf1exc-f	build.log	LIBC: Killed by SIGSEGV
+jdkf1exc-f	build.log	child scenario=unhandled-child pid=2081 observed=2081 termination=0 result=127
+jdkf1exc-f	build.log	PASS F1-EXC unhandled
+jdkf1exc-f	build.log	scenario=unhandled rc=0
+jdkf1exc-f	build.log	child scenario=stack-child pid=2083 observed=2083 termination=4 result=5
+jdkf1exc-f	build.log	PASS F1-EXC stack
+jdkf1exc-f	build.log	scenario=stack rc=0
+jdkf1exc-f	build.log	iteration=3
+jdkf1exc-f	build.log	chain nested=21 after-removal=1
+jdkf1exc-f	build.log	PASS F1-EXC chain
+jdkf1exc-f	build.log	scenario=chain rc=0
+jdkf1exc-f	build.log	thread worker-rc=0 worker=3 main=1
+jdkf1exc-f	build.log	PASS F1-EXC thread
+jdkf1exc-f	build.log	scenario=thread rc=0
+jdkf1exc-f	build.log	guard iteration=1 hits=1 flags=0x10013 value=1
+jdkf1exc-f	build.log	guard iteration=2 hits=1 flags=0x10013 value=2
+jdkf1exc-f	build.log	PASS F1-EXC guard
+jdkf1exc-f	build.log	scenario=guard rc=0
+jdkf1exc-f	build.log	child scenario=stack-control-child pid=2088 observed=2088 termination=0 result=0
+jdkf1exc-f	build.log	PASS F1-EXC stack-control
+jdkf1exc-f	build.log	scenario=stack-control rc=0
+jdkf1exc-f	build.log	LIBC: Killed by SIGSEGV
+jdkf1exc-f	build.log	child scenario=unhandled-child pid=2090 observed=2090 termination=0 result=127
+jdkf1exc-f	build.log	PASS F1-EXC unhandled
+jdkf1exc-f	build.log	scenario=unhandled rc=0
+jdkf1exc-f	build.log	child scenario=stack-child pid=2092 observed=2092 termination=4 result=5
+jdkf1exc-f	build.log	PASS F1-EXC stack
+jdkf1exc-f	build.log	scenario=stack rc=0
+jdkf1mem-g	build.log	iteration=1
+jdkf1mem-g	build.log	PASS F1-MEM basic
+jdkf1mem-g	build.log	PASS F1-MEM placement
+jdkf1mem-g	build.log	scenario=placement rc=0
+jdkf1mem-g	build.log	PASS F1-MEM exact
+jdkf1mem-g	build.log	scenario=exact rc=0
+jdkf1mem-g	build.log	fault iteration=1 access=2 count=1 code=0xc0000005 address=0x2170000 ip=0x103cf repair=0 value=0xa7
+jdkf1mem-g	build.log	fault iteration=2 access=2 count=1 code=0xc0000005 address=0x2170000 ip=0x103cf repair=0 value=0xa7
+jdkf1mem-g	build.log	PASS F1-MEM write
+jdkf1mem-g	build.log	scenario=write rc=0
+jdkf1mem-g	build.log	fault iteration=1 access=1 count=1 code=0xc0000005 address=0x2170000 ip=0x102ba repair=0 value=0
+jdkf1mem-g	build.log	fault iteration=2 access=1 count=1 code=0xc0000005 address=0x2170000 ip=0x102ba repair=0 value=0
+jdkf1mem-g	build.log	PASS F1-MEM read
+jdkf1mem-g	build.log	scenario=read rc=0
+jdkf1mem-g	build.log	iteration=2
+jdkf1mem-g	build.log	PASS F1-MEM basic
+jdkf1mem-g	build.log	PASS F1-MEM placement
+jdkf1mem-g	build.log	scenario=placement rc=0
+jdkf1mem-g	build.log	PASS F1-MEM exact
+jdkf1mem-g	build.log	scenario=exact rc=0
+jdkf1mem-g	build.log	fault iteration=1 access=2 count=1 code=0xc0000005 address=0x2170000 ip=0x103cf repair=0 value=0xa7
+jdkf1mem-g	build.log	fault iteration=2 access=2 count=1 code=0xc0000005 address=0x2170000 ip=0x103cf repair=0 value=0xa7
+jdkf1mem-g	build.log	PASS F1-MEM write
+jdkf1mem-g	build.log	scenario=write rc=0
+jdkf1mem-g	build.log	fault iteration=1 access=1 count=1 code=0xc0000005 address=0x2170000 ip=0x102ba repair=0 value=0
+jdkf1mem-g	build.log	fault iteration=2 access=1 count=1 code=0xc0000005 address=0x2170000 ip=0x102ba repair=0 value=0
+jdkf1mem-g	build.log	PASS F1-MEM read
+jdkf1mem-g	build.log	scenario=read rc=0
+jdkf1mem-g	build.log	iteration=3
+jdkf1mem-g	build.log	PASS F1-MEM basic
+jdkf1mem-g	build.log	PASS F1-MEM placement
+jdkf1mem-g	build.log	scenario=placement rc=0
+jdkf1mem-g	build.log	PASS F1-MEM exact
+jdkf1mem-g	build.log	scenario=exact rc=0
+jdkf1mem-g	build.log	fault iteration=1 access=2 count=1 code=0xc0000005 address=0x2170000 ip=0x103cf repair=0 value=0xa7
+jdkf1mem-g	build.log	fault iteration=2 access=2 count=1 code=0xc0000005 address=0x2170000 ip=0x103cf repair=0 value=0xa7
+jdkf1mem-g	build.log	PASS F1-MEM write
+jdkf1mem-g	build.log	scenario=write rc=0
+jdkf1mem-g	build.log	fault iteration=1 access=1 count=1 code=0xc0000005 address=0x2170000 ip=0x102ba repair=0 value=0
+jdkf1mem-g	build.log	fault iteration=2 access=1 count=1 code=0xc0000005 address=0x2170000 ip=0x102ba repair=0 value=0
+jdkf1mem-g	build.log	PASS F1-MEM read
+jdkf1mem-g	build.log	scenario=read rc=0
+jdkf1mem-h	build.log	iteration=1
+jdkf1mem-h	build.log	PASS F1-MEM basic
+jdkf1mem-h	build.log	PASS F1-MEM placement
+jdkf1mem-h	build.log	scenario=placement rc=0
+jdkf1mem-h	build.log	PASS F1-MEM exact
+jdkf1mem-h	build.log	scenario=exact rc=0
+jdkf1mem-h	build.log	fault iteration=1 access=2 count=1 code=0xc0000005 address=0x2170000 ip=0x103cf repair=0 value=0xa7
+jdkf1mem-h	build.log	fault iteration=2 access=2 count=1 code=0xc0000005 address=0x2170000 ip=0x103cf repair=0 value=0xa7
+jdkf1mem-h	build.log	PASS F1-MEM write
+jdkf1mem-h	build.log	scenario=write rc=0
+jdkf1mem-h	build.log	fault iteration=1 access=1 count=1 code=0xc0000005 address=0x2170000 ip=0x102ba repair=0 value=0
+jdkf1mem-h	build.log	fault iteration=2 access=1 count=1 code=0xc0000005 address=0x2170000 ip=0x102ba repair=0 value=0
+jdkf1mem-h	build.log	PASS F1-MEM read
+jdkf1mem-h	build.log	scenario=read rc=0
+jdkf1mem-h	build.log	iteration=2
+jdkf1mem-h	build.log	PASS F1-MEM basic
+jdkf1mem-h	build.log	PASS F1-MEM placement
+jdkf1mem-h	build.log	scenario=placement rc=0
+jdkf1mem-h	build.log	PASS F1-MEM exact
+jdkf1mem-h	build.log	scenario=exact rc=0
+jdkf1mem-h	build.log	fault iteration=1 access=2 count=1 code=0xc0000005 address=0x2170000 ip=0x103cf repair=0 value=0xa7
+jdkf1mem-h	build.log	fault iteration=2 access=2 count=1 code=0xc0000005 address=0x2170000 ip=0x103cf repair=0 value=0xa7
+jdkf1mem-h	build.log	PASS F1-MEM write
+jdkf1mem-h	build.log	scenario=write rc=0
+jdkf1mem-h	build.log	fault iteration=1 access=1 count=1 code=0xc0000005 address=0x2170000 ip=0x102ba repair=0 value=0
+jdkf1mem-h	build.log	fault iteration=2 access=1 count=1 code=0xc0000005 address=0x2170000 ip=0x102ba repair=0 value=0
+jdkf1mem-h	build.log	PASS F1-MEM read
+jdkf1mem-h	build.log	scenario=read rc=0
+jdkf1mem-h	build.log	iteration=3
+jdkf1mem-h	build.log	PASS F1-MEM basic
+jdkf1mem-h	build.log	PASS F1-MEM placement
+jdkf1mem-h	build.log	scenario=placement rc=0
+jdkf1mem-h	build.log	PASS F1-MEM exact
+jdkf1mem-h	build.log	scenario=exact rc=0
+jdkf1mem-h	build.log	fault iteration=1 access=2 count=1 code=0xc0000005 address=0x2170000 ip=0x103cf repair=0 value=0xa7
+jdkf1mem-h	build.log	fault iteration=2 access=2 count=1 code=0xc0000005 address=0x2170000 ip=0x103cf repair=0 value=0xa7
+jdkf1mem-h	build.log	PASS F1-MEM write
+jdkf1mem-h	build.log	scenario=write rc=0
+jdkf1mem-h	build.log	fault iteration=1 access=1 count=1 code=0xc0000005 address=0x2170000 ip=0x102ba repair=0 value=0
+jdkf1mem-h	build.log	fault iteration=2 access=1 count=1 code=0xc0000005 address=0x2170000 ip=0x102ba repair=0 value=0
+jdkf1mem-h	build.log	PASS F1-MEM read
+jdkf1mem-h	build.log	scenario=read rc=0
+jdkf1cost-c	matrix.log	group=cost rc=0
+jdkf1cost-c	cost.log	environment cpu=6 ram_bytes=2567057408 address_limit_mb=1536 timer_hz=1193167
+jdkf1cost-c	cost.log	cost case=tls-write-read sample=0 count=5000000 ticks=4308
+jdkf1cost-c	cost.log	cost case=event-ready-wait sample=0 count=200000 ticks=63591
+jdkf1cost-c	cost.log	cost case=protect-r-rw sample=0 count=20000 ticks=262103
+jdkf1cost-c	cost.log	cost case=tls-write-read sample=1 count=5000000 ticks=4301
+jdkf1cost-c	cost.log	cost case=event-ready-wait sample=1 count=200000 ticks=63281
+jdkf1cost-c	cost.log	cost case=protect-r-rw sample=1 count=20000 ticks=261776
+jdkf1cost-c	cost.log	cost case=tls-write-read sample=2 count=5000000 ticks=4307
+jdkf1cost-c	cost.log	cost case=event-ready-wait sample=2 count=200000 ticks=63283
+jdkf1cost-c	cost.log	cost case=protect-r-rw sample=2 count=20000 ticks=261877
+jdkf1cost-c	cost.log	cost case=tls-write-read sample=3 count=5000000 ticks=4312
+jdkf1cost-c	cost.log	cost case=event-ready-wait sample=3 count=200000 ticks=63285
+jdkf1cost-c	cost.log	cost case=protect-r-rw sample=3 count=20000 ticks=261554
+jdkf1cost-c	cost.log	cost case=tls-write-read sample=4 count=5000000 ticks=4307
+jdkf1cost-c	cost.log	cost case=event-ready-wait sample=4 count=200000 ticks=63435
+jdkf1cost-c	cost.log	cost case=protect-r-rw sample=4 count=20000 ticks=271785
+jdkf1cost-c	cost.log	cost case=tls-write-read sample=5 count=5000000 ticks=4380
+jdkf1cost-c	cost.log	cost case=event-ready-wait sample=5 count=200000 ticks=64465
+jdkf1cost-c	cost.log	cost case=protect-r-rw sample=5 count=20000 ticks=264519
+jdkf1cost-c	cost.log	cost case=tls-write-read sample=6 count=5000000 ticks=4342
+jdkf1cost-c	cost.log	cost case=event-ready-wait sample=6 count=200000 ticks=63457
+jdkf1cost-c	cost.log	cost case=protect-r-rw sample=6 count=20000 ticks=272560
+jdkf1cost-c	cost.log	cost case=tls-write-read sample=7 count=5000000 ticks=4375
+jdkf1cost-c	cost.log	cost case=event-ready-wait sample=7 count=200000 ticks=64315
+jdkf1cost-c	cost.log	cost case=protect-r-rw sample=7 count=20000 ticks=264811
+jdkf1cost-c	cost.log	cost case=tls-write-read sample=8 count=5000000 ticks=4376
+jdkf1cost-c	cost.log	cost case=event-ready-wait sample=8 count=200000 ticks=64373
+jdkf1cost-c	cost.log	cost case=protect-r-rw sample=8 count=20000 ticks=272827
+jdkf1cost-c	cost.log	cost case=tls-write-read sample=9 count=5000000 ticks=4307
+jdkf1cost-c	cost.log	cost case=event-ready-wait sample=9 count=200000 ticks=63560
+jdkf1cost-c	cost.log	cost case=protect-r-rw sample=9 count=20000 ticks=277162
+jdkf1cost-c	cost.log	cost case=tls-write-read sample=10 count=5000000 ticks=4306
+jdkf1cost-c	cost.log	cost case=event-ready-wait sample=10 count=200000 ticks=63463
+jdkf1cost-c	cost.log	cost case=protect-r-rw sample=10 count=20000 ticks=267020
+jdkf1cost-d	matrix.log	group=cost rc=0
+jdkf1cost-d	cost.log	environment cpu=6 ram_bytes=2567057408 address_limit_mb=1536 timer_hz=1193167
+jdkf1cost-d	cost.log	cost case=tls-write-read sample=0 count=5000000 ticks=4307
+jdkf1cost-d	cost.log	cost case=event-ready-wait sample=0 count=200000 ticks=63098
+jdkf1cost-d	cost.log	cost case=protect-r-rw sample=0 count=20000 ticks=262487
+jdkf1cost-d	cost.log	cost case=tls-write-read sample=1 count=5000000 ticks=4307
+jdkf1cost-d	cost.log	cost case=event-ready-wait sample=1 count=200000 ticks=63200
+jdkf1cost-d	cost.log	cost case=protect-r-rw sample=1 count=20000 ticks=257701
+jdkf1cost-d	cost.log	cost case=tls-write-read sample=2 count=5000000 ticks=4377
+jdkf1cost-d	cost.log	cost case=event-ready-wait sample=2 count=200000 ticks=64403
+jdkf1cost-d	cost.log	cost case=protect-r-rw sample=2 count=20000 ticks=249708
+jdkf1cost-d	cost.log	cost case=tls-write-read sample=3 count=5000000 ticks=4384
+jdkf1cost-d	cost.log	cost case=event-ready-wait sample=3 count=200000 ticks=63883
+jdkf1cost-d	cost.log	cost case=protect-r-rw sample=3 count=20000 ticks=270853
+jdkf1cost-d	cost.log	cost case=tls-write-read sample=4 count=5000000 ticks=4307
+jdkf1cost-d	cost.log	cost case=event-ready-wait sample=4 count=200000 ticks=63265
+jdkf1cost-d	cost.log	cost case=protect-r-rw sample=4 count=20000 ticks=275071
+jdkf1cost-d	cost.log	cost case=tls-write-read sample=5 count=5000000 ticks=4375
+jdkf1cost-d	cost.log	cost case=event-ready-wait sample=5 count=200000 ticks=63998
+jdkf1cost-d	cost.log	cost case=protect-r-rw sample=5 count=20000 ticks=276850
+jdkf1cost-d	cost.log	cost case=tls-write-read sample=6 count=5000000 ticks=4309
+jdkf1cost-d	cost.log	cost case=event-ready-wait sample=6 count=200000 ticks=63368
+jdkf1cost-d	cost.log	cost case=protect-r-rw sample=6 count=20000 ticks=271813
+jdkf1cost-d	cost.log	cost case=tls-write-read sample=7 count=5000000 ticks=4376
+jdkf1cost-d	cost.log	cost case=event-ready-wait sample=7 count=200000 ticks=64281
+jdkf1cost-d	cost.log	cost case=protect-r-rw sample=7 count=20000 ticks=248787
+jdkf1cost-d	cost.log	cost case=tls-write-read sample=8 count=5000000 ticks=4341
+jdkf1cost-d	cost.log	cost case=event-ready-wait sample=8 count=200000 ticks=64370
+jdkf1cost-d	cost.log	cost case=protect-r-rw sample=8 count=20000 ticks=256337
+jdkf1cost-d	cost.log	cost case=tls-write-read sample=9 count=5000000 ticks=4307
+jdkf1cost-d	cost.log	cost case=event-ready-wait sample=9 count=200000 ticks=63500
+jdkf1cost-d	cost.log	cost case=protect-r-rw sample=9 count=20000 ticks=261646
+jdkf1cost-d	cost.log	cost case=tls-write-read sample=10 count=5000000 ticks=4312
+jdkf1cost-d	cost.log	cost case=event-ready-wait sample=10 count=200000 ticks=63130
+jdkf1cost-d	cost.log	cost case=protect-r-rw sample=10 count=20000 ticks=252330
+jdkf1abi-jni4	jni4-ga5.log	PASS JNI
+jdkf1abi-jni4	jni4-ga5.log	PASS JNI
+jdkf1abi-jni4	jni4-clean.log	PASS JNI
+jdkf1abi-jni4	jni4-clean.log	PASS JNI
