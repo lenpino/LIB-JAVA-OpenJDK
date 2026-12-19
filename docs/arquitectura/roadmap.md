@@ -1,0 +1,15 @@
+# Hoja de ruta
+
+| Fase | Objetivo |
+|---|---|
+| F0 | Inicialización y reconstrucción del port original. [Cerrada con limitaciones documentadas](../baseline/F0/cierre.md). |
+| F1 | Investigación y validación de mecanismos nativos mediante sondas. |
+| F2 | HotSpot Core nativo sin Odin. |
+| F3 | Core JDK nativo sin Odin. |
+| F4 | Incorporación y validación de HotSpot JIT, C1 y C2. |
+| F5 | Validación de SWT y Eclipse. |
+| F6 | AWT y Java2D nativos. |
+| F7 | Componentes restantes, multimedia, auditoría y distribución de OpenJDK 6. |
+| F8 | Evolución hacia versiones posteriores de OpenJDK. |
+
+El inicio de F1 requiere autorización del propietario.
