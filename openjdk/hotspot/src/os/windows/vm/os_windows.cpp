@@ -154,7 +154,11 @@ PVOID  topLevelVectoredExceptionHandler = NULL;
 
 // save DLL module handle, used by GetModuleFileName
 
+#ifdef __WIN32OS2__
+extern bool os2_jvm_module_path(char* path, size_t length);
+#else
 HINSTANCE vm_lib_handle;
+#endif
 static int getLastErrorString(char *buf, size_t len);
 
 #ifdef __WIN32OS2__
@@ -163,7 +167,9 @@ extern "C"
 BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID reserved) {
   switch (reason) {
     case DLL_PROCESS_ATTACH:
+#ifndef __WIN32OS2__
       vm_lib_handle = hinst;
+#endif
       if(ForceTimeHighResolution)
         timeBeginPeriod(1L);
       break;
@@ -236,7 +242,12 @@ void os::init_system_properties_values() {
           os::jvm_path(home_dir, sizeof(home_dir));
           // Found the full path to jvm[_g].dll.
           // Now cut the path to <java_home>/jre if we can.
-          *(strrchr(home_dir, '\\')) = '\0';  /* get rid of \jvm.dll */
+          pslash = strrchr(home_dir, '\\');
+          if (pslash == NULL) {
+              vm_exit_during_initialization("Unable to determine the JVM library path");
+              return;
+          }
+          *pslash = '\0';                     /* get rid of \jvm.dll */
           pslash = strrchr(home_dir, '\\');
           if (pslash != NULL) {
               *pslash = '\0';                 /* get rid of \{client|server} */
@@ -1492,6 +1503,7 @@ static int _print_module(int pid, char* fname, address base,
 
 #endif /* __WIN32OS2__ */
 
+#if !defined(__WIN32OS2__) || defined(COMPILER1) || defined(COMPILER2)
 // Loads .dll/.so and
 // in case of error it checks if .dll/.so was built for the
 // same architecture as Hotspot is running on
@@ -1623,6 +1635,7 @@ void * os::dll_load(const char *name, char *ebuf, int ebuflen)
 
   return NULL;
 }
+#endif
 
 #ifndef __WIN32OS2__
 
@@ -1833,7 +1846,13 @@ void os::jvm_path(char *buf, jint buflen) {
   }
 
   if(buf[0] == '\0') {
-  GetModuleFileName(vm_lib_handle, buf, buflen);
+#ifdef __WIN32OS2__
+    if (!os2_jvm_module_path(buf, buflen)) {
+      return;
+    }
+#else
+    GetModuleFileName(vm_lib_handle, buf, buflen);
+#endif
   }
   strcpy(saved_jvm_path, buf);
 }

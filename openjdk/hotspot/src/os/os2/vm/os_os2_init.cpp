@@ -40,9 +40,24 @@
 
 #include <string.h>
 
+// The OS/2 loader supplies the LX handle before Odin registers the DLL.
+#undef DosQueryModuleName
+
 extern "C" BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID reserved);
 
 static HMODULE dllHandle = 0;
+static HMODULE jvmModule = 0;
+
+bool os2_jvm_module_path(char* path, size_t length)
+{
+    if (length == 0)
+        return false;
+    if (jvmModule != 0 &&
+        DosQueryModuleName(jvmModule, length, path) == NO_ERROR)
+        return true;
+    path[0] = '\0';
+    return false;
+}
 
 // _DLL_InitTerm is the function that gets called by the operating system
 // loader when it loads and frees this DLL for each process that accesses
@@ -52,9 +67,6 @@ static HMODULE dllHandle = 0;
 // calling this function.
 unsigned long SYSTEM _DLL_InitTerm(unsigned long hModule, unsigned long ulFlag)
 {
-    size_t i;
-    APIRET rc;
-
     // If ulFlag is zero then the DLL is being loaded so initialization should
     // be performed.  If ulFlag is 1 then the DLL is being freed so termination
     // should be performed. A non-zero value must be returned to indicate success.
@@ -70,6 +82,8 @@ unsigned long SYSTEM _DLL_InitTerm(unsigned long hModule, unsigned long ulFlag)
 #else
 #  error "Add code to initialize C/C++ library of this compiler!"
 #endif
+
+        jvmModule = hModule;
 
         // check that the runtime Odin version matches the compile time version
         // (this will issue a message box and abort the process on mismatch)
@@ -110,15 +124,23 @@ unsigned long SYSTEM _DLL_InitTerm(unsigned long hModule, unsigned long ulFlag)
 #endif
 
         dllHandle = RegisterLxDll(hModule, DllMain, NULL);
-        if (dllHandle == 0)
+        if (dllHandle == 0) {
+          jvmModule = 0;
+#ifdef TARGET_COMPILER_gcc
+          __ctordtorTerm();
+          _CRT_term();
+#endif
           break;
+        }
 
         return 1;
 
     case 1 :
         if (dllHandle) {
           UnregisterLxDll(dllHandle);
+          dllHandle = 0;
         }
+        jvmModule = 0;
 #ifdef TARGET_COMPILER_gcc
         // destroy C++ statics
         __ctordtorTerm();

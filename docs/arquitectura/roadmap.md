@@ -4,7 +4,7 @@
 |---|---|
 | F0 | Inicialización y reconstrucción del port original. [Cerrada con limitaciones documentadas](../baseline/F0/cierre.md). |
 | F1 | Investigación y validación de mecanismos nativos mediante sondas. [Cierre técnico entregado](../investigacion/F1-cierre.md). |
-| F2 | HotSpot Core nativo sin Odin. |
+| F2 | HotSpot Core nativo sin Odin. [En ejecución](../especificaciones/F2-hotspot-core.md). |
 | F3 | Core JDK nativo sin Odin. |
 | F4 | Incorporación y validación de HotSpot JIT, C1 y C2. |
 | F5 | Validación de SWT y Eclipse. |
@@ -12,4 +12,4 @@
 | F7 | Componentes restantes, multimedia, auditoría y distribución de OpenJDK 6. |
 | F8 | Evolución hacia versiones posteriores de OpenJDK. |
 
-El propietario revisa el cierre de F1 y autoriza F2 por separado. [SPEC-F1](../especificaciones/F1-sondas-nativas.md)
+El propietario autorizó el inicio de F2 el 19 de diciembre de 2026. [Registro del primer control](../investigacion/F2-inicio.md)

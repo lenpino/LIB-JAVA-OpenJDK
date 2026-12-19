@@ -53,7 +53,9 @@ define_pd_global(intx, CodeEntryAlignment,       16);
 #endif // COMPILER2
 define_pd_global(intx, OptoLoopAlignment,        16);
 define_pd_global(intx, InlineFrequencyCount,     100);
+#if defined(COMPILER1) || defined(COMPILER2) || defined(SHARK)
 define_pd_global(intx, InlineSmallCode,          1000);
+#endif
 
 define_pd_global(intx, StackYellowPages, 2);
 define_pd_global(intx, StackRedPages, 1);

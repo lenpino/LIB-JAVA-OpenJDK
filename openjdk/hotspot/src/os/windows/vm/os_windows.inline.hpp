@@ -57,6 +57,7 @@ inline int os::file_name_strcmp(const char* s, const char* t) {
   return _stricmp(s, t);
 }
 
+#if !defined(__WIN32OS2__) || defined(COMPILER1) || defined(COMPILER2)
 inline void  os::dll_unload(void *lib) {
   ::FreeLibrary((HMODULE)lib);
 }
@@ -64,6 +65,7 @@ inline void  os::dll_unload(void *lib) {
 inline void* os::dll_lookup(void *lib, const char *name) {
   return (void*)::GetProcAddress((HMODULE)lib, name);
 }
+#endif
 
 // Used to improve time-sharing on some systems
 inline void os::loop_breaker(int attempts) {}

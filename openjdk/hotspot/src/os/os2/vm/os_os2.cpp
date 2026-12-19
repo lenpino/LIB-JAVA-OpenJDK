@@ -31,9 +31,45 @@
 #include <os2wrap2.h>
 
 // no precompiled headers
+#include "prims/jvm.h"
 #include "runtime/osThread.hpp"
 
 #define MIN2(x, y) (((x) < (y))? (x) : (y))
+
+#if !defined(COMPILER1) && !defined(COMPILER2)
+// os2wrap2.h still aliases these calls to Odin's FS-switching wrappers.
+#undef DosLoadModule
+#undef DosQueryProcAddr
+#undef DosFreeModule
+
+void* os::dll_load(const char* name, char* ebuf, int ebuflen) {
+    os2_HMODULE module;
+    char failed[os2_CCHMAXPATH] = "";
+    os2_APIRET rc = DosLoadModule((os2_PSZ)failed, sizeof(failed),
+                                 (os2_PCSZ)name, &module);
+    if (rc == os2_NO_ERROR) {
+        return (void*)module;
+    }
+    if (ebuf != NULL && ebuflen > 0) {
+        failed[sizeof(failed) - 1] = '\0';
+        jio_snprintf(ebuf, ebuflen, "DosLoadModule returned %lu for %s",
+                     (unsigned long)rc, failed[0] ? failed : name);
+        ebuf[ebuflen - 1] = '\0';
+    }
+    return NULL;
+}
+
+void* os::dll_lookup(void* lib, const char* name) {
+    os2_PFN entry;
+    os2_APIRET rc = DosQueryProcAddr((os2_HMODULE)lib, 0,
+                                    (os2_PCSZ)name, &entry);
+    return rc == os2_NO_ERROR ? (void*)entry : NULL;
+}
+
+void os::dll_unload(void* lib) {
+    DosFreeModule((os2_HMODULE)lib);
+}
+#endif
 
 bool os::dll_address_to_library_name(address addr, char* buf,
                                      int buflen, int* offset) {

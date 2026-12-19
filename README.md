@@ -10,4 +10,5 @@ El [README histórico](README), [la documentación original](doc/) y el [árbol 
 - [SPEC-F0](docs/especificaciones/F0-baseline.md)
 - [Cierre de F0](docs/baseline/F0/cierre.md)
 - [Cierre técnico de F1](docs/investigacion/F1-cierre.md)
+- [Inicio de F2](docs/investigacion/F2-inicio.md)
 - [Incidencias](docs/incidencias.md)
