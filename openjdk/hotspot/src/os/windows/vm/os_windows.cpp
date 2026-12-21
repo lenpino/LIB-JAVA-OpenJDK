@@ -28,7 +28,18 @@
 #endif
 
 #ifdef __WIN32OS2__
+#if !defined(COMPILER1) && !defined(COMPILER2)
+#define INCL_DOSPROCESS
+#define INCL_DOSPROFILE
+#endif
 #include <os2wrap2.h>
+#if !defined(COMPILER1) && !defined(COMPILER2)
+#include <os2sel.h>
+#undef DosTmrQueryFreq
+#undef DosTmrQueryTime
+#include "os2_delay.hpp"
+#include "os2_thread_events.hpp"
+#endif
 #endif
 
 // no precompiled headers
@@ -71,6 +82,9 @@
 #include "utilities/events.hpp"
 #include "utilities/growableArray.hpp"
 #include "utilities/vmError.hpp"
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+# include "os2_virtual_memory.hpp"
+#endif
 #ifdef TARGET_ARCH_x86
 # include "assembler_x86.inline.hpp"
 # include "nativeInst_x86.hpp"
@@ -449,6 +463,11 @@ static unsigned __stdcall java_start(Thread* thread) {
   OSThread* osthr = thread->osthread();
   assert(osthr->get_state() == RUNNABLE, "invalid os thread state");
 
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  const bool is_vm_thread = thread == VMThread::vm_thread();
+  bool ran_to_completion = false;
+#endif
+
   if (UseNUMA) {
     int lgrp_id = os::numa_get_group_id();
     if (lgrp_id != -1) {
@@ -460,6 +479,9 @@ static unsigned __stdcall java_start(Thread* thread) {
   if (UseVectoredExceptions) {
     // If we are using vectored exception we don't need to set a SEH
     thread->run();
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+    ran_to_completion = true;
+#endif
   }
   else {
     // Install a win32 structured exception handler around every thread created
@@ -467,11 +489,23 @@ static unsigned __stdcall java_start(Thread* thread) {
     // Java thread (e.g. VM thread).
     __try {
        thread->run();
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+       ran_to_completion = true;
+#endif
     } __except(topLevelExceptionFilter(
                (_EXCEPTION_POINTERS*)_exception_info())) {
         // Nothing to do.
     }
   }
+
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  if (is_vm_thread) {
+    guarantee(ran_to_completion, "VM thread did not complete its shutdown");
+    ThreadLocalStorage::set_thread(NULL);
+    os2_signal_vm_completion();
+    return 0;
+  }
+#endif
 
   // One less thread is executing
   // When the VMThread gets here, the main thread may have already exited
@@ -483,18 +517,36 @@ static unsigned __stdcall java_start(Thread* thread) {
   return 0;
 }
 
+static bool create_interrupt_event(OSThread* osthread) {
+  HANDLE event = CreateEvent(NULL, true, false, NULL);
+  if (event == NULL) return false;
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  if (!os2_create_interrupt_event(osthread)) {
+    CloseHandle(event);
+    return false;
+  }
+#endif
+  osthread->set_interrupt_event(event);
+  return true;
+}
+
+static void close_interrupt_event(OSThread* osthread) {
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  os2_close_interrupt_event(osthread);
+#endif
+  CloseHandle(osthread->interrupt_event());
+}
+
 static OSThread* create_os_thread(Thread* thread, HANDLE thread_handle, int thread_id) {
   // Allocate the OSThread object
   OSThread* osthread = new OSThread(NULL, NULL);
   if (osthread == NULL) return NULL;
 
   // Initialize support for Java interrupts
-  HANDLE interrupt_event = CreateEvent(NULL, true, false, NULL);
-  if (interrupt_event == NULL) {
+  if (!create_interrupt_event(osthread)) {
     delete osthread;
     return NULL;
   }
-  osthread->set_interrupt_event(interrupt_event);
 
   // Store info on the Win32 thread into the OSThread
   osthread->set_thread_handle(thread_handle);
@@ -526,6 +578,7 @@ bool os::create_attached_thread(JavaThread* thread) {
   OSThread* osthread = create_os_thread(thread, thread_h,
                                         (int)current_thread_id());
   if (osthread == NULL) {
+     CloseHandle(thread_h);
      return false;
   }
 
@@ -565,12 +618,10 @@ bool os::create_thread(Thread* thread, ThreadType thr_type, size_t stack_size) {
   }
 
   // Initialize support for Java interrupts
-  HANDLE interrupt_event = CreateEvent(NULL, true, false, NULL);
-  if (interrupt_event == NULL) {
+  if (!create_interrupt_event(osthread)) {
     delete osthread;
     return NULL;
   }
-  osthread->set_interrupt_event(interrupt_event);
   osthread->set_interrupted(false);
 
   thread->set_osthread(osthread);
@@ -662,7 +713,7 @@ bool os::create_thread(Thread* thread, ThreadType thr_type, size_t stack_size) {
   }
   if (thread_handle == NULL) {
     // Need to clean up stuff we've allocated so far
-    CloseHandle(osthread->interrupt_event());
+    close_interrupt_event(osthread);
     thread->set_osthread(NULL);
     delete osthread;
     return NULL;
@@ -686,7 +737,7 @@ bool os::create_thread(Thread* thread, ThreadType thr_type, size_t stack_size) {
 void os::free_thread(OSThread* osthread) {
   assert(osthread != NULL, "osthread not set");
   CloseHandle(osthread->thread_handle());
-  CloseHandle(osthread->interrupt_event());
+  close_interrupt_event(osthread);
   delete osthread;
 }
 
@@ -704,12 +755,49 @@ jlong as_long(LARGE_INTEGER x) {
   return result;
 }
 
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+static bool query_native_timer_frequency(jlong* frequency) {
+  os2_ULONG value;
+  const unsigned short saved_fs = RestoreOS2FS();
+  const os2_APIRET rc = DosTmrQueryFreq(&value);
+  SetFS(saved_fs);
+  if (rc != os2_NO_ERROR || value == 0) return false;
+  *frequency = value;
+  return true;
+}
+
+static bool query_native_timer_counter(jlong* count) {
+  os2_QWORD value;
+  const unsigned short saved_fs = RestoreOS2FS();
+  const os2_APIRET rc = DosTmrQueryTime(&value);
+  SetFS(saved_fs);
+  if (rc != os2_NO_ERROR) return false;
+  *count = jlong_from(value.ulHi, value.ulLo);
+  return true;
+}
+
+static jlong native_performance_counter() {
+  jlong count;
+  if (query_native_timer_counter(&count)) return count;
+
+  // Keep the published counter origin and frequency if a sample fails.
+  FILETIME wall;
+  GetSystemTimeAsFileTime(&wall);
+  const jlong elapsed = jlong_from(wall.dwHighDateTime, wall.dwLowDateTime) - first_filetime;
+  return initial_performance_count +
+         (jlong)((double)elapsed * performance_frequency / 10000000.0);
+}
+#endif
 
 jlong os::elapsed_counter() {
-  LARGE_INTEGER count;
   if (has_performance_count) {
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+    return native_performance_counter() - initial_performance_count;
+#else
+    LARGE_INTEGER count;
     QueryPerformanceCounter(&count);
     return as_long(count) - initial_performance_count;
+#endif
   } else {
     FILETIME wt;
     GetSystemTimeAsFileTime(&wt);
@@ -801,6 +889,13 @@ bool os::bind_to_processor(uint processor_id) {
 }
 
 static void initialize_performance_counter() {
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  FILETIME wall;
+  GetSystemTimeAsFileTime(&wall);
+  first_filetime = jlong_from(wall.dwHighDateTime, wall.dwLowDateTime);
+  has_performance_count = query_native_timer_frequency(&performance_frequency) &&
+                          query_native_timer_counter(&initial_performance_count);
+#else
   LARGE_INTEGER count;
   if (QueryPerformanceFrequency(&count)) {
     has_performance_count = 1;
@@ -813,6 +908,7 @@ static void initialize_performance_counter() {
     GetSystemTimeAsFileTime(&wt);
     first_filetime = jlong_from(wt.dwHighDateTime, wt.dwLowDateTime);
   }
+#endif
 }
 
 
@@ -902,9 +998,13 @@ jlong os::javaTimeNanos() {
   if (!has_performance_count) {
     return javaTimeMillis() * NANOS_PER_MILLISEC; // the best we can do.
   } else {
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+    double current = native_performance_counter();
+#else
     LARGE_INTEGER current_count;
     QueryPerformanceCounter(&current_count);
     double current = as_long(current_count);
+#endif
     double freq = performance_frequency;
     jlong time = (jlong)((current/freq) * NANOS_PER_SEC);
     return time;
@@ -938,8 +1038,14 @@ void os::javaTimeNanos_info(jvmtiTimerInfo *info_ptr) {
     }
 
     // using a counter, so no skipping
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+    // Failed native samples can use the wall-clock projection.
+    info_ptr->may_skip_backward = true;
+    info_ptr->may_skip_forward = true;
+#else
     info_ptr->may_skip_backward = false;
     info_ptr->may_skip_forward = false;
+#endif
   }
   info_ptr->kind = JVMTI_TIMER_ELAPSED;                // elapsed not CPU time
 }
@@ -2872,14 +2978,37 @@ void os::split_reserved_memory(char *base, size_t size, size_t split,
   }
 }
 
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+bool os2_split_reserved_memory(char* base, size_t bytes, size_t split, bool realloc) {
+  if (bytes == 0 || split > bytes || split % os::vm_allocation_granularity() != 0 ||
+      !os2_release_uncommitted_pages(base, bytes)) {
+    return false;
+  }
+  if (realloc && split != 0 && os::reserve_memory(split, base) == NULL) {
+    fatal("Could not re-reserve the first part of a split memory object");
+  }
+  if (bytes != split && os::reserve_memory(bytes - split, base + split) == NULL) {
+    if (realloc && split != 0) {
+      os::release_memory(base, split);
+    }
+    fatal("Could not re-reserve the second part of a split memory object");
+  }
+  return true;
+}
+#endif
+
 char* os::reserve_memory(size_t bytes, char* addr, size_t alignment_hint) {
   assert((size_t)addr % os::vm_allocation_granularity() == 0,
          "reserve alignment");
   assert(bytes % os::vm_allocation_granularity() == 0, "reserve block size");
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  return os2_reserve_pages(bytes, addr, os::vm_allocation_granularity());
+#else
   char* res = (char*)VirtualAlloc(addr, bytes, MEM_RESERVE, PAGE_READWRITE);
   assert(res == NULL || addr == NULL || addr == res,
          "Unexpected address from reserve.");
   return res;
+#endif
 }
 
 // Reserve memory at an arbitrary address, only if that area is
@@ -3017,13 +3146,13 @@ char* os::reserve_memory_special(size_t bytes, char* addr, bool exec) {
 }
 
 bool os::release_memory_special(char* base, size_t bytes) {
-  return release_memory(base, bytes);
+  return VirtualFree(base, 0, MEM_RELEASE) != 0;
 }
 
 void os::print_statistics() {
 }
 
-bool os::commit_memory(char* addr, size_t bytes, bool exec) {
+static bool win32_commit_memory(char* addr, size_t bytes, bool exec) {
   if (bytes == 0) {
     // Don't bother the OS with noops.
     return true;
@@ -3042,12 +3171,22 @@ bool os::commit_memory(char* addr, size_t bytes, bool exec) {
   }
 }
 
+bool os::commit_memory(char* addr, size_t bytes, bool exec) {
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  assert((size_t) addr % os::vm_page_size() == 0, "commit on page boundaries");
+  assert(bytes % os::vm_page_size() == 0, "commit in page-sized chunks");
+  return os2_commit_pages(addr, bytes, exec);
+#else
+  return win32_commit_memory(addr, bytes, exec);
+#endif
+}
+
 bool os::commit_memory(char* addr, size_t size, size_t alignment_hint,
                        bool exec) {
   return commit_memory(addr, size, exec);
 }
 
-bool os::uncommit_memory(char* addr, size_t bytes) {
+static bool win32_uncommit_memory(char* addr, size_t bytes) {
   if (bytes == 0) {
     // Don't bother the OS with noops.
     return true;
@@ -3057,16 +3196,30 @@ bool os::uncommit_memory(char* addr, size_t bytes) {
   return VirtualFree(addr, bytes, MEM_DECOMMIT) != 0;
 }
 
+bool os::uncommit_memory(char* addr, size_t bytes) {
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  assert((size_t) addr % os::vm_page_size() == 0, "uncommit on page boundaries");
+  assert(bytes % os::vm_page_size() == 0, "uncommit in page-sized chunks");
+  return os2_decommit_pages(addr, bytes);
+#else
+  return win32_uncommit_memory(addr, bytes);
+#endif
+}
+
 bool os::release_memory(char* addr, size_t bytes) {
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  return os2_release_pages(addr, bytes);
+#else
   return VirtualFree(addr, 0, MEM_RELEASE) != 0;
+#endif
 }
 
 bool os::create_stack_guard_pages(char* addr, size_t size) {
-  return os::commit_memory(addr, size);
+  return win32_commit_memory(addr, size, false);
 }
 
 bool os::remove_stack_guard_pages(char* addr, size_t size) {
-  return os::uncommit_memory(addr, size);
+  return win32_uncommit_memory(addr, size);
 }
 
 // Set protections specified
@@ -3183,8 +3336,20 @@ public:
   }
 };
 
+static void sleep_noninterruptible(DWORD millis) {
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  // Odin's Sleep forwards the interval to DosSleep and discards its result.
+  os2_delay(millis);
+#else
+  Sleep(millis);
+#endif
+}
+
 int os::sleep(Thread* thread, jlong ms, bool interruptable) {
   jlong limit = (jlong) MAXDWORD;
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  if (interruptable) --limit; // OS/2 reserves ULONG_MAX for an indefinite wait.
+#endif
 
   while(ms > limit) {
     int res;
@@ -3206,11 +3371,14 @@ int os::sleep(Thread* thread, jlong ms, bool interruptable) {
     // cleared by handle_special_suspend_equivalent_condition() or
     // java_suspend_self() via check_and_wait_while_suspended()
 
-    HANDLE events[1];
-    events[0] = osthread->interrupt_event();
     HighResolutionInterval *phri=NULL;
     if(!ForceTimeHighResolution)
       phri = new HighResolutionInterval( ms );
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+    result = os2_wait_for_interrupt(osthread, (unsigned long)ms);
+#else
+    HANDLE events[1];
+    events[0] = osthread->interrupt_event();
     if (WaitForMultipleObjects(1, events, FALSE, (DWORD)ms) == WAIT_TIMEOUT) {
       result = OS_TIMEOUT;
     } else {
@@ -3218,13 +3386,14 @@ int os::sleep(Thread* thread, jlong ms, bool interruptable) {
       osthread->set_interrupted(false);
       result = OS_INTRPT;
     }
+#endif
     delete phri; //if it is NULL, harmless
 
     // were we externally suspended while we were waiting?
     jt->check_and_wait_while_suspended();
   } else {
     assert(!thread->is_Java_thread(), "must not be java thread");
-    Sleep((long) ms);
+    sleep_noninterruptible((DWORD) ms);
     result = OS_TIMEOUT;
   }
   return result;
@@ -3233,10 +3402,11 @@ int os::sleep(Thread* thread, jlong ms, bool interruptable) {
 // Sleep forever; naked call to OS-specific sleep; use with CAUTION
 void os::infinite_sleep() {
   while (true) {    // sleep forever ...
-    Sleep(100000);  // ... 100 seconds at a time
+    sleep_noninterruptible(100000);  // ... 100 seconds at a time
   }
 }
 
+#if !defined(__WIN32OS2__) || defined(COMPILER1) || defined(COMPILER2)
 typedef BOOL (WINAPI * STTSignature)(void) ;
 
 os::YieldResult os::NakedYield() {
@@ -3258,12 +3428,13 @@ os::YieldResult os::NakedYield() {
   return os::YIELD_UNKNOWN ;
 }
 
-void os::yield() {  os::NakedYield(); }
-
 void os::yield_all(int attempts) {
   // Yields to all threads, including threads with lower priorities
   Sleep(1);
 }
+#endif
+
+void os::yield() {  os::NakedYield(); }
 
 // Win32 only gives you access to seven real priorities at a time,
 // so we compress Java's ten down to seven.  It would be better
@@ -3338,6 +3509,9 @@ void os::interrupt(Thread* thread) {
          "possibility of dangling Thread pointer");
 
   OSThread* osthread = thread->osthread();
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  os2_post_interrupt(osthread);
+#else
   osthread->set_interrupted(true);
   // More than one thread can get here with the same value of osthread,
   // resulting in multiple notifications.  We do, however, want the store
@@ -3345,6 +3519,7 @@ void os::interrupt(Thread* thread) {
   // the interrupt event.
   OrderAccess::release();
   SetEvent(osthread->interrupt_event());
+#endif
   // For JSR166:  unpark after setting status
   if (thread->is_Java_thread())
     ((JavaThread*)thread)->parker()->unpark();
@@ -3360,6 +3535,9 @@ bool os::is_interrupted(Thread* thread, bool clear_interrupted) {
          "possibility of dangling Thread pointer");
 
   OSThread* osthread = thread->osthread();
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  return os2_interrupted(osthread, clear_interrupted);
+#else
   bool interrupted;
   interrupted = osthread->interrupted();
   if (clear_interrupted == true) {
@@ -3368,6 +3546,7 @@ bool os::is_interrupted(Thread* thread, bool clear_interrupted) {
   } // Otherwise leave the interrupted state alone
 
   return interrupted;
+#endif
 }
 
 // Get's a pc (hint) for a running thread. Currently used only for profiling.
@@ -3493,6 +3672,7 @@ int os::message_box(const char* title, const char* message) {
   return result == IDYES;
 }
 
+#if !defined(__WIN32OS2__) || defined(COMPILER1) || defined(COMPILER2)
 int os::allocate_thread_local_storage() {
   return TlsAlloc();
 }
@@ -3512,6 +3692,7 @@ void os::thread_local_storage_at_put(int index, void* value) {
 void* os::thread_local_storage_at(int index) {
   return TlsGetValue(index);
 }
+#endif
 
 
 #ifndef PRODUCT
@@ -4324,7 +4505,7 @@ char* os::map_memory(int fd, const char* file_name, size_t file_offset,
         DWORD err = GetLastError();
         tty->print_cr("ReadFile() failed: GetLastError->%ld.", err);
       }
-      release_memory(base, bytes);
+      VirtualFree(base, 0, MEM_RELEASE);
       CloseHandle(hFile);
       return NULL;
     }
@@ -4411,6 +4592,13 @@ char* os::remap_memory(int fd, const char* file_name, size_t file_offset,
 }
 
 
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+bool os2_unmap_archive_region(char* base, size_t bytes, bool executable) {
+  return executable ? VirtualFree(base, 0, MEM_RELEASE) != 0
+                    : os::unmap_memory(base, bytes);
+}
+#endif
+
 // Unmap a block of memory.
 // Returns true=success, otherwise false.
 
@@ -4439,7 +4627,7 @@ void os::pause() {
     struct stat buf;
     ::close(fd);
     while (::stat(filename, &buf) == 0) {
-      Sleep(100);
+      sleep_noninterruptible(100);
     }
   } else {
     jio_fprintf(stderr,

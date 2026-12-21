@@ -31,6 +31,10 @@
 #include "runtime/os.hpp"
 #include "utilities/defaultStream.hpp"
 
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+# include "os2_virtual_memory.hpp"
+#endif
+
 # include <sys/stat.h>
 # include <errno.h>
 
@@ -299,7 +303,7 @@ void FileMapInfo::close() {
 
 // Memory map a shared space from the archive file.
 
-bool FileMapInfo::map_space(int i, ReservedSpace rs, ContiguousSpace* space) {
+bool FileMapInfo::map_space(int i, ReservedSpace& rs, ContiguousSpace* space) {
   struct FileMapInfo::FileMapHeader::space_info* si = &_header._space[i];
   if (space != NULL) {
     if (si->_base != (char*)space->bottom() ||
@@ -349,14 +353,22 @@ bool FileMapInfo::remap_shared_readonly_as_readwrite() {
 
 // Memory map a region in the address space.
 
-char* FileMapInfo::map_region(int i, ReservedSpace rs) {
+char* FileMapInfo::map_region(int i, ReservedSpace& rs) {
   struct FileMapInfo::FileMapHeader::space_info* si = &_header._space[i];
   size_t used = si->_used;
   size_t size = align_size_up(used, os::vm_allocation_granularity());
 
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  if (size == 0 || size > rs.size() || !rs.first_part(size, true, false).is_reserved()) {
+    fail_continue("Unable to release the archive mapping reservation.");
+    return NULL;
+  }
+  // The prefix will belong to Odin after mapping. Keep only the native tail.
+  rs = size == rs.size() ? ReservedSpace(0) : rs.last_part(size);
+#else
   ReservedSpace mapped_rs = rs.first_part(size, true, true);
-  ReservedSpace unmapped_rs = rs.last_part(size);
   mapped_rs.release();
+#endif
 
   return map_region(i, true);
 }
@@ -381,6 +393,11 @@ char* FileMapInfo::map_region(int i, bool address_must_match) {
   }
   if (address_must_match) {
     if (base != si->_base) {
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+      if (!os2_unmap_archive_region(base, size, si->_allow_exec)) {
+        fail_stop("Unable to release a misplaced archive mapping.");
+      }
+#endif
       fail_continue("Unable to map shared space at required address.");
       return NULL;
     }
@@ -397,7 +414,11 @@ void FileMapInfo::unmap_region(int i) {
   struct FileMapInfo::FileMapHeader::space_info* si = &_header._space[i];
   size_t used = si->_used;
   size_t size = align_size_up(used, os::vm_allocation_granularity());
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  if (!os2_unmap_archive_region(si->_base, size, si->_allow_exec)) {
+#else
   if (!os::unmap_memory(si->_base, size)) {
+#endif
     fail_stop("Unable to unmap shared space.");
   }
 }

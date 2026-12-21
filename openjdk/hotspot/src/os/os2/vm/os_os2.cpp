@@ -25,22 +25,32 @@
  */
 
 #define INCL_DOSMODULEMGR
+#define INCL_DOSPROCESS
 #define INCL_DOSPROFILE
 #define INCL_DOSMISC
 #define INCL_DOSERRORS
+#define INCL_DOSSEMAPHORES
 #include <os2wrap2.h>
 
 // no precompiled headers
 #include "prims/jvm.h"
+#include "runtime/java.hpp"
+#include "orderAccess_os2_x86.inline.hpp"
+#include "runtime/os.hpp"
 #include "runtime/osThread.hpp"
+#include "os2_thread_events.hpp"
 
 #define MIN2(x, y) (((x) < (y))? (x) : (y))
 
 #if !defined(COMPILER1) && !defined(COMPILER2)
+#include "os2_delay.hpp"
+
 // os2wrap2.h still aliases these calls to Odin's FS-switching wrappers.
 #undef DosLoadModule
 #undef DosQueryProcAddr
 #undef DosFreeModule
+#undef DosAllocThreadLocalMemory
+#undef DosFreeThreadLocalMemory
 
 void* os::dll_load(const char* name, char* ebuf, int ebuflen) {
     os2_HMODULE module;
@@ -69,6 +79,166 @@ void* os::dll_lookup(void* lib, const char* name) {
 void os::dll_unload(void* lib) {
     DosFreeModule((os2_HMODULE)lib);
 }
+
+int os::allocate_thread_local_storage() {
+    os2_PULONG slot = NULL;
+    const os2_APIRET rc = DosAllocThreadLocalMemory(1, &slot);
+    if (rc != os2_NO_ERROR) {
+        char detail[64];
+        jio_snprintf(detail, sizeof(detail),
+                     "DosAllocThreadLocalMemory returned %lu", (unsigned long)rc);
+        vm_exit_during_initialization("Could not allocate HotSpot thread-local storage", detail);
+    }
+    // Core is x86: the slot address fits in the existing integer TLS key.
+    return static_cast<int>(reinterpret_cast<uintptr_t>(slot));
+}
+
+void os::free_thread_local_storage(int index) {
+    const os2_APIRET rc =
+        DosFreeThreadLocalMemory(reinterpret_cast<os2_PULONG>(static_cast<uintptr_t>(index)));
+    guarantee(rc == os2_NO_ERROR, "Could not free HotSpot thread-local storage");
+}
+
+void os::thread_local_storage_at_put(int index, void* value) {
+    volatile uintptr_t* slot =
+        reinterpret_cast<volatile uintptr_t*>(static_cast<uintptr_t>(index));
+    *slot = reinterpret_cast<uintptr_t>(value);
+}
+
+void* os::thread_local_storage_at(int index) {
+    if (index == -1) return NULL;
+    const volatile uintptr_t* slot =
+        reinterpret_cast<const volatile uintptr_t*>(static_cast<uintptr_t>(index));
+    return reinterpret_cast<void*>(*slot);
+}
+
+os::YieldResult os::NakedYield() {
+    // A 1 ms delay lets lower-priority ready threads run too.
+    return os2_delay(1) == os2_NO_ERROR ? os::YIELD_SWITCHED : os::YIELD_NONEREADY;
+}
+
+void os::yield_all(int attempts) {
+    os2_delay(1);
+}
+
+// Keep the Java interrupt bit and the two event views in the same critical
+// section. The Odin event is borrowed by GA5's process-wait implementation.
+bool os2_create_interrupt_event(OSThread* thread) {
+    os2_HEV event;
+    os2_HMTX mutex;
+    if (DosCreateEventSem(NULL, &event, 0, FALSE) != os2_NO_ERROR) {
+        return false;
+    }
+    if (DosCreateMutexSem(NULL, &mutex, 0, FALSE) != os2_NO_ERROR) {
+        guarantee(DosCloseEventSem(event) == os2_NO_ERROR, "Could not close interrupt event");
+        return false;
+    }
+    thread->set_native_interrupt(event, mutex);
+    return true;
+}
+
+void os2_close_interrupt_event(OSThread* thread) {
+    guarantee(DosCloseMutexSem(thread->interrupt_mutex()) == os2_NO_ERROR,
+              "Could not close interrupt mutex");
+    guarantee(DosCloseEventSem(thread->native_interrupt_event()) == os2_NO_ERROR,
+              "Could not close interrupt event");
+}
+
+static void lock_interrupt(OSThread* thread) {
+    os2_APIRET rc;
+    do {
+        rc = DosRequestMutexSem(thread->interrupt_mutex(), os2_SEM_INDEFINITE_WAIT);
+    } while (rc == os2_ERROR_INTERRUPT);
+    guarantee(rc == os2_NO_ERROR, "Could not acquire interrupt mutex");
+}
+
+void os2_post_interrupt(OSThread* thread) {
+    lock_interrupt(thread);
+    if (!thread->interrupted()) {
+        thread->set_interrupted(true);
+        OrderAccess::release();
+        guarantee(SetEvent(thread->interrupt_event()), "Could not post Odin interrupt event");
+        guarantee(DosPostEventSem(thread->native_interrupt_event()) == os2_NO_ERROR,
+                  "Could not post native interrupt event");
+    }
+    guarantee(DosReleaseMutexSem(thread->interrupt_mutex()) == os2_NO_ERROR,
+              "Could not release interrupt mutex");
+}
+
+bool os2_interrupted(OSThread* thread, bool clear) {
+    lock_interrupt(thread);
+    const bool interrupted = thread->interrupted();
+    if (interrupted && clear) {
+        os2_ULONG count;
+        guarantee(DosResetEventSem(thread->native_interrupt_event(), &count) == os2_NO_ERROR,
+                  "Could not reset native interrupt event");
+        guarantee(ResetEvent(thread->interrupt_event()), "Could not reset Odin interrupt event");
+        thread->set_interrupted(false);
+    }
+    guarantee(DosReleaseMutexSem(thread->interrupt_mutex()) == os2_NO_ERROR,
+              "Could not release interrupt mutex");
+    return interrupted;
+}
+
+int os2_wait_for_interrupt(OSThread* thread, unsigned long timeout) {
+    const jlong nanos_per_millisecond = 1000000;
+    const jlong started = os::javaTimeNanos();
+    unsigned long remaining = timeout;
+    for (;;) {
+        const os2_APIRET rc = DosWaitEventSem(thread->native_interrupt_event(), remaining);
+        if (rc == os2_ERROR_TIMEOUT) return OS_TIMEOUT;
+        guarantee(rc == os2_NO_ERROR || rc == os2_ERROR_INTERRUPT,
+                  "Could not wait for native interrupt event");
+        if (os2_interrupted(thread, true)) return OS_INTRPT;
+        const jlong elapsed = (os::javaTimeNanos() - started) / nanos_per_millisecond;
+        if (elapsed >= timeout) return OS_TIMEOUT;
+        remaining = timeout - elapsed;
+    }
+}
+
+static os2_HEV vm_completion;
+static os2_TID completing_vm_thread;
+
+bool os2_create_vm_completion() {
+    return DosCreateEventSem(NULL, &vm_completion, 0, FALSE) == os2_NO_ERROR;
+}
+
+void os2_signal_vm_completion() {
+    os2_PTIB tib;
+    guarantee(DosGetInfoBlocks(&tib, NULL) == os2_NO_ERROR,
+              "Could not identify the terminating VM thread");
+    completing_vm_thread = tib->tib_ptib2->tib2_ultid;
+    OrderAccess::release();
+    guarantee(DosPostEventSem(vm_completion) == os2_NO_ERROR,
+              "Could not signal VM thread completion");
+}
+
+void os2_wait_for_vm_completion() {
+    os2_APIRET rc;
+    do {
+        rc = DosWaitEventSem(vm_completion, os2_SEM_INDEFINITE_WAIT);
+    } while (rc == os2_ERROR_INTERRUPT);
+    guarantee(rc == os2_NO_ERROR, "Could not wait for VM thread completion");
+    OrderAccess::acquire();
+
+    // Odin can signal its handle before delivering DLL_THREAD_DETACH.
+    // Keep the OSThread and its original handle until OS/2 has joined the worker.
+    os2_TID tid = completing_vm_thread;
+    do {
+        rc = DosWaitThread(&tid, DCWW_WAIT);
+    } while (rc == os2_ERROR_INTERRUPT);
+    // The only case with an invalid TID here is a worker that already exited
+    // after publishing its own TID above.
+    guarantee(rc == os2_NO_ERROR || rc == os2_ERROR_INVALID_THREADID,
+              "Could not join the VM thread");
+}
+
+void os2_close_vm_completion() {
+    guarantee(DosCloseEventSem(vm_completion) == os2_NO_ERROR,
+              "Could not close VM thread completion event");
+    vm_completion = 0;
+}
+
 #endif
 
 bool os::dll_address_to_library_name(address addr, char* buf,

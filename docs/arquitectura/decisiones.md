@@ -17,3 +17,4 @@
 | D-013 | Eliminar dependencias de Odin sin introducir una nueva capa general de emulación Win32. |
 | D-014 | Considerar rendimiento, consumo de memoria y eficiencia de las llamadas al sistema desde el diseño. |
 | D-015 | Priorizar soluciones simples, mantenibles y verificables sobre optimizaciones especulativas. |
+| D-016 | Require an OS/2 x86 ABI audit of generated JNI entries and their native wrappers during each C1 and C2 migration. [Calling-convention evidence and acceptance checks](../investigacion/F2-thread-local-storage.md#required-c1-and-c2-abi-checks) |

@@ -168,10 +168,18 @@ jint GenCollectedHeap::initialize() {
   _gch = this;
 
   for (i = 0; i < _n_gens; i++) {
-    ReservedSpace this_rs = heap_rs.first_part(_gen_specs[i]->max_size(),
+    const size_t gen_size = _gen_specs[i]->max_size();
+    ReservedSpace this_rs = heap_rs.first_part(gen_size,
                                               UseSharedSpaces, UseSharedSpaces);
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+    if (UseSharedSpaces && !this_rs.is_reserved()) {
+      FileMapInfo::current_info()->fail_continue("Unable to split the shared heap reservation.");
+      perm_gen_spec->disable_sharing();
+      this_rs = heap_rs.first_part(gen_size);
+    }
+#endif
     _gens[i] = _gen_specs[i]->init(this_rs, i, rem_set());
-    heap_rs = heap_rs.last_part(_gen_specs[i]->max_size());
+    heap_rs = heap_rs.last_part(gen_size);
   }
   _perm_gen = perm_gen_spec->init(heap_rs, PermSize, rem_set());
 

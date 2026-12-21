@@ -2286,7 +2286,11 @@ void JavaThread::create_stack_guard_pages() {
     _stack_guard_state = stack_guard_enabled;
   } else {
     warning("Attempt to protect stack guard pages failed.");
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+    if (allocate && !os::remove_stack_guard_pages((char *) low_addr, len)) {
+#else
     if (os::uncommit_memory((char *) low_addr, len)) {
+#endif
       warning("Attempt to deallocate stack guard pages failed.");
     }
   }

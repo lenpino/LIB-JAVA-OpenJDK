@@ -35,11 +35,19 @@ public:
 
   // Java Thread
   static inline Thread* thread() {
-    return (Thread*)TlsGetValue(thread_index());
+    return get_thread();
   }
 
   static inline Thread* get_thread() {
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+    const int index = thread_index();
+    if (index == -1) return NULL;
+    // The OS maps the same virtual address to each thread's own DWORD.
+    return reinterpret_cast<Thread*>(
+        *reinterpret_cast<const volatile uintptr_t*>(static_cast<uintptr_t>(index)));
+#else
     return (Thread*)TlsGetValue(thread_index());
+#endif
   }
 
   static inline void set_thread_ptr_offset( int offset ) { _thread_ptr_offset = offset; }

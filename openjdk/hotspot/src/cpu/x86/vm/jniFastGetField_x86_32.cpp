@@ -113,7 +113,9 @@ address JNI_FastGetField::generate_fast_get_int_field0(BasicType type) {
   }
   __ jcc (Assembler::notEqual, slow);
 
-#ifndef TARGET_OS_FAMILY_windows
+#if !defined(TARGET_OS_FAMILY_windows) || \
+    (defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2))
+  // The OS/2 Core JNI _System convention leaves argument cleanup to the caller.
   __ ret (0);
 #else
   // __stdcall calling convention
@@ -230,7 +232,9 @@ address JNI_FastGetField::generate_fast_get_long_field() {
 
   __ pop (rsi);
 
-#ifndef TARGET_OS_FAMILY_windows
+#if !defined(TARGET_OS_FAMILY_windows) || \
+    (defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2))
+  // The OS/2 Core JNI _System convention leaves argument cleanup to the caller.
   __ ret (0);
 #else
   // __stdcall calling convention
@@ -324,7 +328,9 @@ address JNI_FastGetField::generate_fast_get_float_field0(BasicType type) {
   }
   __ jcc (Assembler::notEqual, slow_with_pop);
 
-#ifndef TARGET_OS_FAMILY_windows
+#if !defined(TARGET_OS_FAMILY_windows) || \
+    (defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2))
+  // The OS/2 Core JNI _System convention leaves argument cleanup to the caller.
   __ ret (0);
 #else
   // __stdcall calling convention

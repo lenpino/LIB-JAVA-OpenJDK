@@ -38,6 +38,9 @@ void OSThread::pd_initialize() {
   set_thread_handle(NULL);
   set_thread_id(NULL);
   set_interrupt_event(NULL);
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  set_native_interrupt(0, 0);
+#endif
 }
 
 // TODO: this is not well encapsulated; creation and deletion of the

@@ -125,8 +125,8 @@ public:
                      size_t capacity, bool read_only, bool allow_exec);
   void  write_bytes(const void* buffer, int count);
   void  write_bytes_aligned(const void* buffer, int count);
-  bool  map_space(int i, ReservedSpace rs, ContiguousSpace *space);
-  char* map_region(int i, ReservedSpace rs);
+  bool  map_space(int i, ReservedSpace& rs, ContiguousSpace *space);
+  char* map_region(int i, ReservedSpace& rs);
   char* map_region(int i, bool address_must_match);
   void  unmap_region(int i);
   void  close();

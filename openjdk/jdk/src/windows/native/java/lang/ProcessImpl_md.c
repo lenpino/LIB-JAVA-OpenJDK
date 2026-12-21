@@ -267,7 +267,7 @@ Java_java_lang_ProcessImpl_create(JNIEnv *env, jclass ignored,
 }
 
 JNIEXPORT jint JNICALL
-Java_java_lang_ProcessImpl_getExitCodeProcess(JNIEnv *env, jclass ignored, jlong handle)
+Java_java_lang_ProcessImpl_getExitCodeProcess(JNIEnv *env, jobject process, jlong handle)
 {
     DWORD exit_code;
     if (GetExitCodeProcess((HANDLE) handle, &exit_code) == 0)
@@ -282,8 +282,26 @@ Java_java_lang_ProcessImpl_getStillActive(JNIEnv *env, jclass ignored)
 }
 
 JNIEXPORT void JNICALL
-Java_java_lang_ProcessImpl_waitForInterruptibly(JNIEnv *env, jclass ignored, jlong handle)
+Java_java_lang_ProcessImpl_waitForInterruptibly(JNIEnv *env, jobject process, jlong handle)
 {
+#ifdef __WIN32OS2__
+    const DWORD interruptCheckInterval = 20; /* milliseconds */
+    jobject thread = JVM_CurrentThread(env, NULL);
+    if (thread == NULL)
+        return;
+
+    /* The process owns the Odin handle. Wait without consuming the Java
+       interrupt so ProcessImpl.waitFor() can clear it and throw. */
+    while (!JVM_IsInterrupted(env, thread, JNI_FALSE)) {
+        DWORD result = WaitForSingleObject((HANDLE) handle, interruptCheckInterval);
+        if (result == WAIT_OBJECT_0)
+            return;
+        if (result != WAIT_TIMEOUT) {
+            win32Error(env, "WaitForSingleObject");
+            return;
+        }
+    }
+#else
     HANDLE events[2];
     events[0] = (HANDLE) handle;
     events[1] = JVM_GetThreadInterruptEvent();
@@ -293,10 +311,11 @@ Java_java_lang_ProcessImpl_waitForInterruptibly(JNIEnv *env, jclass ignored, jlo
                                INFINITE) /* Wait forever */
         == WAIT_FAILED)
         win32Error(env, "WaitForMultipleObjects");
+#endif
 }
 
 JNIEXPORT void JNICALL
-Java_java_lang_ProcessImpl_terminateProcess(JNIEnv *env, jclass ignored, jlong handle)
+Java_java_lang_ProcessImpl_terminateProcess(JNIEnv *env, jobject process, jlong handle)
 {
     TerminateProcess((HANDLE) handle, 1);
 }

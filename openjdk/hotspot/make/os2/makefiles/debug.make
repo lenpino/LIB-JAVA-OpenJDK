@@ -52,6 +52,9 @@ Obj_Files += os2_x86_32.obj
 # Not included in includeDB because they don't match the logic of that file
 # (it expects only one platform at a time which is windows for now)
 Obj_Files += os_os2_init.obj os_os2.obj
+ifeq ($(Variant), core)
+Obj_Files += os2_virtual_memory.obj
+endif
 
 HS_BUILD_ID = $(HS_BUILD_VER)-debug
 

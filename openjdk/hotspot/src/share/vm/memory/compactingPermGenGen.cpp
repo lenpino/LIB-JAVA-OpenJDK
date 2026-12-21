@@ -201,6 +201,12 @@ CompactingPermGenGen::CompactingPermGenGen(ReservedSpace rs,
   ReservedSpace md_rs   = tmp_rs2.first_part(spec()->misc_data_size(),
                                              UseSharedSpaces);
   ReservedSpace mc_rs   = tmp_rs2.last_part(spec()->misc_data_size());
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  if (UseSharedSpaces &&
+      (!ro_rs.is_reserved() || !rw_rs.is_reserved() || !md_rs.is_reserved())) {
+    vm_exit_during_initialization("Could not split shared archive reservations");
+  }
+#endif
 
   _shared_space_size = spec()->read_only_size()
                      + spec()->read_write_size()
@@ -260,16 +266,29 @@ CompactingPermGenGen::CompactingPermGenGen(ReservedSpace rs,
       FileMapInfo* mapinfo = FileMapInfo::current_info();
       size_t image_alignment = mapinfo->alignment();
       CollectedHeap* ch = Universe::heap();
-      if ((!mapinfo->map_space(ro, ro_rs, _ro_space)) ||
-          (!mapinfo->map_space(rw, rw_rs, _rw_space)) ||
-          (!mapinfo->map_space(md, md_rs, NULL))      ||
-          (!mapinfo->map_space(mc, mc_rs, NULL))      ||
+      bool mapped[n_regions] = { false, false, false, false };
+      if (!(mapped[ro] = mapinfo->map_space(ro, ro_rs, _ro_space)) ||
+          !(mapped[rw] = mapinfo->map_space(rw, rw_rs, _rw_space)) ||
+          !(mapped[md] = mapinfo->map_space(md, md_rs, NULL))      ||
+          !(mapped[mc] = mapinfo->map_space(mc, mc_rs, NULL))      ||
           // check the alignment constraints
           (ch == NULL || ch->kind() != CollectedHeap::GenCollectedHeap ||
            image_alignment !=
            ((GenCollectedHeap*)ch)->gen_policy()->max_alignment())) {
         // Base addresses didn't match; skip sharing, but continue
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+        for (int region = 0; region < n_regions; ++region) {
+          if (mapped[region]) {
+            mapinfo->unmap_region(region);
+          }
+        }
+        ro_rs.release();
+        rw_rs.release();
+        md_rs.release();
+        mc_rs.release();
+#else
         shared_rs.release();
+#endif
         spec()->disable_sharing();
         // If -Xshare:on is specified, print out the error message and exit VM,
         // otherwise, set UseSharedSpaces to false and continue.

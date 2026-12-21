@@ -34,6 +34,14 @@ void MacroAssembler::int3() {
 }
 
 #ifndef _LP64
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+void MacroAssembler::get_thread(Register thread) {
+  assert(ThreadLocalStorage::is_initialized(), "HotSpot TLS has not been initialized");
+  address slot = reinterpret_cast<address>(
+      static_cast<uintptr_t>(ThreadLocalStorage::thread_index()));
+  movptr(thread, AddressLiteral(slot, relocInfo::none));
+}
+#else
 //  The current scheme to accelerate access to the thread
 //  pointer is to store the current thread in the os_exception_wrapper
 //  and reference the current thread from stubs and compiled code
@@ -62,6 +70,7 @@ void MacroAssembler::get_thread(Register thread) {
          "Thread Pointer Offset has not been initialized");
   movl(thread, Address(thread, ThreadLocalStorage::get_thread_ptr_offset()));
 }
+#endif
 #else
 // call (Thread*)TlsGetValue(thread_index());
 void MacroAssembler::get_thread(Register thread) {

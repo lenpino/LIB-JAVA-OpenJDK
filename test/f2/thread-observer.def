@@ -1,0 +1,6 @@
+LIBRARY THROBSE INITINSTANCE TERMINSTANCE
+DATA MULTIPLE NONSHARED
+EXPORTS
+    ObserverRegister
+    ObserverRead
+    ObserverUnregister

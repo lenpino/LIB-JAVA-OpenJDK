@@ -153,7 +153,17 @@ PermGen* PermanentGenerationSpec::init(ReservedSpace rs,
       FileMapInfo* mapinfo = FileMapInfo::current_info();
       mapinfo->fail_continue("Sharing disabled - unable to "
                                  "reserve address space.");
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+      if (!perm_rs.is_reserved()) {
+        // The unsplittable view still belongs to the original heap object.
+        perm_rs = rs.first_part(_max_size);
+        shared_rs = ReservedSpace(0);
+      } else {
+        shared_rs.release();
+      }
+#else
       shared_rs.release();
+#endif
       disable_sharing();
     }
   }

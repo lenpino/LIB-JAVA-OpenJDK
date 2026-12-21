@@ -1237,7 +1237,12 @@ VM_GetMultipleStackTraces::fill_frames(jthread jt, JavaThread *thr, oop thread_o
       state |= JVMTI_THREAD_STATE_IN_NATIVE;
     }
     OSThread* osThread = thr->osthread();
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+    // Stack snapshots run at a safepoint, which keeps the target alive.
+    if (osThread != NULL && os::is_interrupted(thr, false)) {
+#else
     if (osThread != NULL && osThread->interrupted()) {
+#endif
       state |= JVMTI_THREAD_STATE_INTERRUPTED;
     }
   }

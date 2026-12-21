@@ -47,6 +47,11 @@
 # include "thread_windows.inline.hpp"
 #endif
 
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+# include "os2_thread_events.hpp"
+# include "runtime/java.hpp"
+#endif
+
 HS_DTRACE_PROBE_DECL3(hotspot, vmops__request, char *, uintptr_t, int);
 HS_DTRACE_PROBE_DECL3(hotspot, vmops__begin, char *, uintptr_t, int);
 HS_DTRACE_PROBE_DECL3(hotspot, vmops__end, char *, uintptr_t, int);
@@ -222,7 +227,13 @@ void VMThread::create() {
   _vm_queue = new VMOperationQueue();
   guarantee(_vm_queue != NULL, "just checking");
 
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  if (!os2_create_vm_completion()) {
+    vm_exit_during_initialization("Could not allocate VM thread completion event");
+  }
+#else
   _terminate_lock = new Monitor(Mutex::safepoint, "VMThread::_terminate_lock", true);
+#endif
 
   if (UsePerfData) {
     // jvmstat performance counters
@@ -242,6 +253,9 @@ void VMThread::destroy() {
   if (_vm_thread != NULL) {
     delete _vm_thread;
     _vm_thread = NULL;      // VM thread is gone
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+    os2_close_vm_completion();
+#endif
   }
 }
 
@@ -300,7 +314,8 @@ void VMThread::run() {
   // _thread_in_native state to block.
   VM_Exit::wait_for_threads_in_native_to_block();
 
-  // signal other threads that VM process is gone
+  // OS/2 Core publishes completion from the platform entry epilogue.
+#if !defined(__WIN32OS2__) || defined(COMPILER1) || defined(COMPILER2)
   {
     // Note: we must have the _no_safepoint_check_flag. Mutex::lock() allows
     // VM thread to enter any lock at Safepoint as long as its _owner is NULL.
@@ -312,6 +327,7 @@ void VMThread::run() {
     _terminated = true;
     _terminate_lock->notify();
   }
+#endif
 
   // Deletion must be done synchronously by the JNI DestroyJavaVM thread
   // so that the VMThread deletion completes before the main thread frees
@@ -333,6 +349,10 @@ void VMThread::wait_for_vm_thread_exit() {
   // that could get blocked by Safepoint should not be used after this point,
   // otherwise we will hang, since there is no one can end the safepoint.
 
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  os2_wait_for_vm_completion();
+  _terminated = true;
+#else
   // Wait until VM thread is terminated
   // Note: it should be OK to use Terminator_lock here. But this is called
   // at a very delicate time (VM shutdown) and we are operating in non- VM
@@ -342,6 +362,7 @@ void VMThread::wait_for_vm_thread_exit() {
         _terminate_lock->wait(Mutex::_no_safepoint_check_flag);
     }
   }
+#endif
 }
 
 void VMThread::print_on(outputStream* st) const {

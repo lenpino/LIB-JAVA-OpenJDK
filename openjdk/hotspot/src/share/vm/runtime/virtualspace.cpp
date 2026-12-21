@@ -36,6 +36,9 @@
 # include "os_windows.inline.hpp"
 #endif
 
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+# include "os2_virtual_memory.hpp"
+#endif
 
 // ReservedSpace
 ReservedSpace::ReservedSpace(size_t size) {
@@ -99,6 +102,15 @@ char* ReservedSpace::reserve_and_align(const size_t reserve_size,
   char* raw_addr = os::reserve_memory(reserve_size, NULL, prefix_align);
   if (raw_addr == NULL) return NULL;
 
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  const size_t required_size = prefix_size + suffix_size;
+  const size_t offset = (-(size_t(raw_addr) + prefix_size)) & (suffix_align - 1);
+  if (!os2_release_uncommitted_pages(raw_addr, reserve_size)) {
+    fatal("os::release_memory failed");
+  }
+  return offset <= reserve_size - required_size
+    ? os::attempt_reserve_memory_at(required_size, raw_addr + offset) : NULL;
+#else
   char* result = align_reserved_region(raw_addr, reserve_size, prefix_size,
                                        prefix_align, suffix_size,
                                        suffix_align);
@@ -120,6 +132,7 @@ char* ReservedSpace::reserve_and_align(const size_t reserve_size,
 #endif
 
   return result;
+#endif
 }
 
 // Helper method.
@@ -374,7 +387,14 @@ ReservedSpace ReservedSpace::first_part(size_t partition_size, size_t alignment,
                                         bool split, bool realloc) {
   assert(partition_size <= size(), "partition failed");
   if (split) {
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+    if (special() ||
+        !os2_split_reserved_memory(base(), size(), partition_size, realloc)) {
+      return ReservedSpace(0);
+    }
+#else
     os::split_reserved_memory(base(), size(), partition_size, realloc);
+#endif
   }
   ReservedSpace result(base(), partition_size, alignment, special(),
                        executable());
@@ -417,8 +437,14 @@ void ReservedSpace::release() {
     const size_t real_size = _size + _noaccess_prefix;
     if (special()) {
       os::release_memory_special(real_base, real_size);
-    } else{
+    } else {
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+      if (!os::release_memory(real_base, real_size)) {
+        return;
+      }
+#else
       os::release_memory(real_base, real_size);
+#endif
     }
     _base = NULL;
     _size = 0;

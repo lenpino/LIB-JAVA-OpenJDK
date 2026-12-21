@@ -137,7 +137,8 @@ final class ProcessImpl extends Process {
             throw new IllegalThreadStateException("process has not exited");
         return exitCode;
     }
-    private static native int getExitCodeProcess(long handle);
+    // Instance natives keep the handle's owner reachable until each call returns.
+    private native int getExitCodeProcess(long handle);
 
     public int waitFor() throws InterruptedException {
         waitForInterruptibly(handle);
@@ -145,10 +146,10 @@ final class ProcessImpl extends Process {
             throw new InterruptedException();
         return exitValue();
     }
-    private static native void waitForInterruptibly(long handle);
+    private native void waitForInterruptibly(long handle);
 
     public void destroy() { terminateProcess(handle); }
-    private static native void terminateProcess(long handle);
+    private native void terminateProcess(long handle);
 
     private static native long create(String cmdstr,
                                       String envblock,

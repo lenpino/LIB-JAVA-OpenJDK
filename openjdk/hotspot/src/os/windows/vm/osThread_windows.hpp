@@ -33,6 +33,10 @@ typedef void* HANDLE;
   unsigned long _thread_id;     // Win32 thread id
   HANDLE _interrupt_event;      // Event signalled on thread interrupt
   ThreadState _last_state;
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  unsigned long _native_interrupt_event;
+  unsigned long _interrupt_mutex;
+#endif
 
  public:
   // The following will only apply in the Win32 implementation, and should only
@@ -41,6 +45,15 @@ typedef void* HANDLE;
   void set_thread_handle(HANDLE handle)            { _thread_handle = handle; }
   HANDLE interrupt_event() const                   { return _interrupt_event; }
   void set_interrupt_event(HANDLE interrupt_event) { _interrupt_event = interrupt_event; }
+
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  void set_native_interrupt(unsigned long event, unsigned long mutex) {
+    _native_interrupt_event = event;
+    _interrupt_mutex = mutex;
+  }
+  unsigned long native_interrupt_event() const { return _native_interrupt_event; }
+  unsigned long interrupt_mutex() const { return _interrupt_mutex; }
+#endif
 
   unsigned long thread_id() const                  { return _thread_id; }
 #ifndef PRODUCT

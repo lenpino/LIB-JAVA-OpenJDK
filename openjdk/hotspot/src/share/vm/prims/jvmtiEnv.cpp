@@ -669,6 +669,11 @@ JvmtiEnv::GetThreadState(jthread thread, jint* thread_state_ptr) {
   oop thread_oop;
   JavaThread* thr;
 
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  // The native interrupt mutex belongs to the target OSThread.
+  MutexLocker ml(Threads_lock);
+#endif
+
   if (thread == NULL) {
     thread_oop = JavaThread::current()->threadObj();
   } else {
@@ -694,7 +699,11 @@ JvmtiEnv::GetThreadState(jthread thread, jint* thread_state_ptr) {
       state |= JVMTI_THREAD_STATE_IN_NATIVE;
     }
     OSThread* osThread = thr->osthread();
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+    if (osThread != NULL && os::is_interrupted(thr, false)) {
+#else
     if (osThread != NULL && osThread->interrupted()) {
+#endif
       state |= JVMTI_THREAD_STATE_INTERRUPTED;
     }
   }
