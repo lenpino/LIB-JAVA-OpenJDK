@@ -50,6 +50,7 @@ AbstractWorkGang::AbstractWorkGang(const char* name,
   _sequence_number = 0;
   _started_workers = 0;
   _finished_workers = 0;
+  _terminated_workers = 0;
 }
 
 WorkGang::WorkGang(const char* name,
@@ -163,15 +164,15 @@ void AbstractWorkGang::stop() {
   // Tell all workers to terminate, then wait for them to become inactive.
   MutexLockerEx ml(monitor(), Mutex::_no_safepoint_check_flag);
   if (TraceWorkGang) {
-    tty->print_cr("Stopping work gang %s task %s", name(), task()->name());
+    tty->print_cr("Stopping work gang %s", name());
   }
   _task = NULL;
   _terminate = true;
   monitor()->notify_all();
-  while (finished_workers() < total_workers()) {
+  while (_terminated_workers < total_workers()) {
     if (TraceWorkGang) {
       tty->print_cr("Waiting in work gang %s: %d/%d finished",
-                    name(), finished_workers(), total_workers());
+                    name(), _terminated_workers, total_workers());
     }
     monitor()->wait(/* no_safepoint_check */ true);
   }
@@ -222,6 +223,11 @@ GangWorker::GangWorker(AbstractWorkGang* gang, uint id) {
 void GangWorker::run() {
   initialize();
   loop();
+  // Both the regular and yielding loops report exit here. Task completion
+  // can already have been reported for these workers before stop().
+  MutexLockerEx ml(gang()->monitor(), Mutex::_no_safepoint_check_flag);
+  gang()->_terminated_workers++;
+  gang()->monitor()->notify_all();
 }
 
 void GangWorker::initialize() {
@@ -268,8 +274,6 @@ void GangWorker::loop() {
       for ( ; /* break or return */; ) {
         // Terminate if requested.
         if (data.terminate()) {
-          gang()->internal_note_finish();
-          gang_monitor->notify_all();
           return;
         }
         // Check for new work.

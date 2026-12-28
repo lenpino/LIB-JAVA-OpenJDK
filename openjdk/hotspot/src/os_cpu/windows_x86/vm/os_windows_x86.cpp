@@ -59,7 +59,23 @@
 #include "opto/runtime.hpp"
 #endif
 
-# include "unwind_windows_x86.hpp"
+#ifdef OS2_NATIVE_CORE
+#define INCL_DOSEXCEPTIONS
+#include <os2.h>
+typedef CONTEXTRECORD VMRegisterContext;
+#define REG_SP ctx_RegEsp
+#define REG_FP ctx_RegEbp
+#define REG_PC ctx_RegEip
+#define REG_AX ctx_RegEax
+#define REG_BX ctx_RegEbx
+#define REG_CX ctx_RegEcx
+#define REG_DX ctx_RegEdx
+#define REG_SI ctx_RegEsi
+#define REG_DI ctx_RegEdi
+#define REG_FLAGS ctx_EFlags
+#else
+#include "unwind_windows_x86.hpp"
+typedef CONTEXT VMRegisterContext;
 #undef REG_SP
 #undef REG_FP
 #undef REG_PC
@@ -71,12 +87,33 @@
 #define REG_SP Esp
 #define REG_FP Ebp
 #define REG_PC Eip
-#endif // AMD64
-
+#define REG_AX Eax
+#define REG_BX Ebx
+#define REG_CX Ecx
+#define REG_DX Edx
+#define REG_SI Esi
+#define REG_DI Edi
+#define REG_FLAGS EFlags
+#endif
 extern LONG WINAPI topLevelExceptionFilter(_EXCEPTION_POINTERS* );
+#endif
+
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+extern void os2_call_with_stack_guards(java_call_t call, JavaValue* value,
+                                      methodHandle* method, JavaCallArguments* args,
+                                      Thread* thread);
+#endif
 
 // Install a win32 structured exception handler around thread.
 void os::os_exception_wrapper(java_call_t f, JavaValue* value, methodHandle* method, JavaCallArguments* args, Thread* thread) {
+#ifdef OS2_NATIVE_CORE
+  if (thread == NULL) {
+    // The shared x86 TLS initialization calls this with a dummy entry.
+    f(value, method, args, thread);
+  } else {
+    os2_call_with_stack_guards(f, value, method, args, thread);
+  }
+#else
   __try {
 
 #ifndef AMD64
@@ -130,10 +167,15 @@ void os::os_exception_wrapper(java_call_t f, JavaValue* value, methodHandle* met
 #endif // ASSERT
 #endif // !AMD64
 
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+    os2_call_with_stack_guards(f, value, method, args, thread);
+#else
     f(value, method, args, thread);
+#endif
   } __except(topLevelExceptionFilter((_EXCEPTION_POINTERS*)_exception_info())) {
       // Nothing to do.
   }
+#endif
 }
 
 #ifdef AMD64
@@ -354,9 +396,13 @@ ExtendedPC os::fetch_frame_from_context(void* ucVoid,
                     intptr_t** ret_sp, intptr_t** ret_fp) {
 
   ExtendedPC  epc;
-  CONTEXT* uc = (CONTEXT*)ucVoid;
+  VMRegisterContext* uc = (VMRegisterContext*)ucVoid;
 
-  if (uc != NULL) {
+  if (uc != NULL
+#ifdef OS2_NATIVE_CORE
+      && (uc->ContextFlags & CONTEXT_CONTROL)
+#endif
+      ) {
     epc = ExtendedPC((address)uc->REG_PC);
     if (ret_sp) *ret_sp = (intptr_t*)uc->REG_SP;
     if (ret_fp) *ret_fp = (intptr_t*)uc->REG_FP;
@@ -426,7 +472,15 @@ frame os::current_frame() {
 void os::print_context(outputStream *st, void *context) {
   if (context == NULL) return;
 
-  CONTEXT* uc = (CONTEXT*)context;
+  VMRegisterContext* uc = (VMRegisterContext*)context;
+
+#ifdef OS2_NATIVE_CORE
+  const ULONG required = CONTEXT_CONTROL | CONTEXT_INTEGER;
+  if ((uc->ContextFlags & required) != required) {
+    st->print_cr("Incomplete OS/2 register context");
+    return;
+  }
+#endif
 
   st->print_cr("Registers:");
 #ifdef AMD64
@@ -453,18 +507,18 @@ void os::print_context(outputStream *st, void *context) {
   st->print(  "RIP=" INTPTR_FORMAT, uc->Rip);
   st->print(", EFLAGS=" INTPTR_FORMAT, uc->EFlags);
 #else
-  st->print(  "EAX=" INTPTR_FORMAT, uc->Eax);
-  st->print(", EBX=" INTPTR_FORMAT, uc->Ebx);
-  st->print(", ECX=" INTPTR_FORMAT, uc->Ecx);
-  st->print(", EDX=" INTPTR_FORMAT, uc->Edx);
+  st->print(  "EAX=" INTPTR_FORMAT, uc->REG_AX);
+  st->print(", EBX=" INTPTR_FORMAT, uc->REG_BX);
+  st->print(", ECX=" INTPTR_FORMAT, uc->REG_CX);
+  st->print(", EDX=" INTPTR_FORMAT, uc->REG_DX);
   st->cr();
-  st->print(  "ESP=" INTPTR_FORMAT, uc->Esp);
-  st->print(", EBP=" INTPTR_FORMAT, uc->Ebp);
-  st->print(", ESI=" INTPTR_FORMAT, uc->Esi);
-  st->print(", EDI=" INTPTR_FORMAT, uc->Edi);
+  st->print(  "ESP=" INTPTR_FORMAT, uc->REG_SP);
+  st->print(", EBP=" INTPTR_FORMAT, uc->REG_FP);
+  st->print(", ESI=" INTPTR_FORMAT, uc->REG_SI);
+  st->print(", EDI=" INTPTR_FORMAT, uc->REG_DI);
   st->cr();
-  st->print(  "EIP=" INTPTR_FORMAT, uc->Eip);
-  st->print(", EFLAGS=" INTPTR_FORMAT, uc->EFlags);
+  st->print(  "EIP=" INTPTR_FORMAT, uc->REG_PC);
+  st->print(", EFLAGS=" INTPTR_FORMAT, uc->REG_FLAGS);
 #endif // AMD64
   st->cr();
   st->cr();
@@ -487,7 +541,12 @@ void os::print_context(outputStream *st, void *context) {
 void os::print_register_info(outputStream *st, void *context) {
   if (context == NULL) return;
 
-  CONTEXT* uc = (CONTEXT*)context;
+  VMRegisterContext* uc = (VMRegisterContext*)context;
+
+#ifdef OS2_NATIVE_CORE
+  const ULONG required = CONTEXT_CONTROL | CONTEXT_INTEGER;
+  if ((uc->ContextFlags & required) != required) return;
+#endif
 
   st->print_cr("Register to memory mapping:");
   st->cr();
@@ -512,19 +571,30 @@ void os::print_register_info(outputStream *st, void *context) {
   st->print("R14="); print_location(st, uc->R14);
   st->print("R15="); print_location(st, uc->R15);
 #else
-  st->print("EAX="); print_location(st, uc->Eax);
-  st->print("EBX="); print_location(st, uc->Ebx);
-  st->print("ECX="); print_location(st, uc->Ecx);
-  st->print("EDX="); print_location(st, uc->Edx);
-  st->print("ESP="); print_location(st, uc->Esp);
-  st->print("EBP="); print_location(st, uc->Ebp);
-  st->print("ESI="); print_location(st, uc->Esi);
-  st->print("EDI="); print_location(st, uc->Edi);
+  st->print("EAX="); print_location(st, uc->REG_AX);
+  st->print("EBX="); print_location(st, uc->REG_BX);
+  st->print("ECX="); print_location(st, uc->REG_CX);
+  st->print("EDX="); print_location(st, uc->REG_DX);
+  st->print("ESP="); print_location(st, uc->REG_SP);
+  st->print("EBP="); print_location(st, uc->REG_FP);
+  st->print("ESI="); print_location(st, uc->REG_SI);
+  st->print("EDI="); print_location(st, uc->REG_DI);
 #endif
 
   st->cr();
 }
 
+#ifdef OS2_NATIVE_CORE
+extern intptr_t os2_safe_fetch_word(const void* addr, intptr_t fallback);
+
+extern "C" int SafeFetch32(int* addr, int fallback) {
+  return (int)os2_safe_fetch_word(addr, fallback);
+}
+
+extern "C" intptr_t SafeFetchN(intptr_t* addr, intptr_t fallback) {
+  return os2_safe_fetch_word(addr, fallback);
+}
+#else
 extern "C" int SafeFetch32 (int * adr, int Err) {
    int rv = Err ;
    __try {
@@ -542,6 +612,7 @@ extern "C" intptr_t SafeFetchN (intptr_t * adr, intptr_t Err) {
    }
    return rv ;
 }
+#endif
 
 extern "C" int SpinPause () {
 #ifdef AMD64

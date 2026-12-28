@@ -363,7 +363,7 @@ char* FileMapInfo::map_region(int i, ReservedSpace& rs) {
     fail_continue("Unable to release the archive mapping reservation.");
     return NULL;
   }
-  // The prefix will belong to Odin after mapping. Keep only the native tail.
+  // The archive mapping owns the prefix. Keep only the unassigned tail.
   rs = size == rs.size() ? ReservedSpace(0) : rs.last_part(size);
 #else
   ReservedSpace mapped_rs = rs.first_part(size, true, true);

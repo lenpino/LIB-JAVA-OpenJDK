@@ -40,6 +40,8 @@ void OSThread::pd_initialize() {
   set_interrupt_event(NULL);
 #if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
   set_native_interrupt(0, 0);
+  set_native_thread_start(NULL);
+  _native_thread_priority = 0;
 #endif
 }
 

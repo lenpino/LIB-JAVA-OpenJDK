@@ -23,6 +23,9 @@
  */
 
 #include "precompiled.hpp"
+#ifdef OS2_NATIVE_CORE
+#include "classfile/symbolTable.hpp"
+#endif
 #include "classfile/vmSymbols.hpp"
 #include "memory/allocation.inline.hpp"
 #include "memory/resourceArea.hpp"
@@ -32,16 +35,13 @@
 #include "runtime/perfMemory.hpp"
 #include "utilities/exceptions.hpp"
 
+#ifndef OS2_NATIVE_CORE
 #include <windows.h>
+#include <lmcons.h>
+#endif
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <errno.h>
-#include <lmcons.h>
-
-typedef BOOL (WINAPI *SetSecurityDescriptorControlFnPtr)(
-   IN PSECURITY_DESCRIPTOR pSecurityDescriptor,
-   IN SECURITY_DESCRIPTOR_CONTROL ControlBitsOfInterest,
-   IN SECURITY_DESCRIPTOR_CONTROL ControlBitsToSet);
 
 // Standard Memory Implementation Details
 
@@ -124,6 +124,12 @@ static void save_memory_to_file(char* addr, size_t size) {
 }
 
 // Shared Memory Implementation Details
+#ifndef OS2_NATIVE_CORE
+
+typedef BOOL (WINAPI *SetSecurityDescriptorControlFnPtr)(
+   IN PSECURITY_DESCRIPTOR pSecurityDescriptor,
+   IN SECURITY_DESCRIPTOR_CONTROL ControlBitsOfInterest,
+   IN SECURITY_DESCRIPTOR_CONTROL ControlBitsToSet);
 
 // Note: the win32 shared memory implementation uses two objects to represent
 // the shared memory: a windows kernel based file mapping object and a backing
@@ -1672,6 +1678,13 @@ void delete_shared_memory(char* addr, size_t size) {
 
   delete_file_mapping(addr, size);
 }
+#else
+static void reject_cross_process_perfdata(TRAPS) {
+  const char exception[] = "java/lang/UnsupportedOperationException";
+  symbolOop type = SymbolTable::lookup(exception, sizeof(exception) - 1, CHECK);
+  THROW_MSG(type, "Cross-process PerfData is not supported by OS/2 native Core");
+}
+#endif
 
 
 
@@ -1684,12 +1697,15 @@ void delete_shared_memory(char* addr, size_t size) {
 //
 void PerfMemory::create_memory_region(size_t size) {
 
+#ifdef OS2_NATIVE_CORE
+  PerfDisableSharedMem = true;
+  _start = create_standard_memory(size);
+#else
   if (PerfDisableSharedMem || !os::win32::is_nt()) {
     // do not share the memory for the performance data.
     PerfDisableSharedMem = true;
     _start = create_standard_memory(size);
-  }
-  else {
+  } else {
     _start = create_shared_memory(size);
     if (_start == NULL) {
 
@@ -1703,6 +1719,7 @@ void PerfMemory::create_memory_region(size_t size) {
       _start = create_standard_memory(size);
     }
   }
+#endif
 
   if (_start != NULL) _capacity = size;
 
@@ -1726,12 +1743,16 @@ void PerfMemory::delete_memory_region() {
     save_memory_to_file(start(), capacity());
   }
 
+#ifdef OS2_NATIVE_CORE
+  delete_standard_memory(start(), capacity());
+#else
   if (PerfDisableSharedMem) {
     delete_standard_memory(start(), capacity());
   }
   else {
     delete_shared_memory(start(), capacity());
   }
+#endif
 }
 
 // attach to the PerfData memory region for another JVM
@@ -1758,7 +1779,11 @@ void PerfMemory::attach(const char* user, int vmid, PerfMemoryMode mode,
      return;
   }
 
+#ifdef OS2_NATIVE_CORE
+  reject_cross_process_perfdata(CHECK);
+#else
   open_file_mapping(user, vmid, mode, addrp, sizep, CHECK);
+#endif
 }
 
 // detach from the PerfData memory region of another JVM
@@ -1787,9 +1812,17 @@ void PerfMemory::detach(char* addr, size_t bytes, TRAPS) {
     return;
   }
 
+#ifdef OS2_NATIVE_CORE
+  reject_cross_process_perfdata(CHECK);
+#else
   remove_file_mapping(addr);
+#endif
 }
 
 char* PerfMemory::backing_store_filename() {
+#ifdef OS2_NATIVE_CORE
+  return NULL;
+#else
   return sharedmem_fileName;
+#endif
 }

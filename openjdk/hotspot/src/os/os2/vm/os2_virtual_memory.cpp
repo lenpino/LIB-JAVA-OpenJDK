@@ -5,6 +5,13 @@
 #include <os2.h>
 #include <stdint.h>
 
+#ifdef OS2_NATIVE_CORE
+#include <errno.h>
+#include <limits.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
 #include "os2_virtual_memory.hpp"
 
 // Match the allocation granularity exposed to HotSpot by GetSystemInfo.
@@ -162,3 +169,70 @@ bool os2_decommit_pages(char* base, size_t bytes) {
   return committed_bytes == 0 ||
          DosSetMem(committed_base, committed_bytes, PAG_DECOMMIT) == NO_ERROR;
 }
+
+#ifdef OS2_NATIVE_CORE
+bool os2_protect_region(char* base, size_t bytes, bool read_only, bool executable) {
+  const ULONG access_mask = PAG_READ | PAG_WRITE | PAG_EXECUTE;
+  const ULONG access = PAG_READ | (read_only ? 0 : PAG_WRITE) |
+                       (executable ? PAG_EXECUTE : 0);
+  if (DosSetMem(base, bytes, access) == NO_ERROR) return true;
+
+  // A repeated protection request can fail even when every page matches.
+  while (bytes != 0) {
+    ULONG length, attributes;
+    if (!query_page_run(base, bytes, length, attributes) ||
+        (attributes & (PAG_COMMIT | PAG_GUARD | access_mask)) !=
+            (PAG_COMMIT | access)) {
+      return false;
+    }
+    base += length;
+    bytes -= length;
+  }
+  return true;
+}
+
+char* os2_load_archive_region(int fd, size_t offset, char* requested,
+                              size_t bytes, bool read_only, bool executable) {
+  struct stat file;
+  if (fstat(fd, &file) != 0) return NULL;
+  if (bytes == 0 || file.st_size < 0 ||
+      (uint64_t)offset + bytes > (uint64_t)file.st_size) {
+    errno = EINVAL;
+    return NULL;
+  }
+
+  char* base = os2_reserve_pages(bytes, requested, reservation_granularity);
+  if (base == NULL) {
+    errno = ENOMEM;
+    return NULL;
+  }
+  int error = 0;
+  if (!os2_commit_pages(base, bytes, executable)) {
+    error = ENOMEM;
+  } else {
+    size_t done = 0;
+    while (done < bytes) {
+      const size_t remaining = bytes - done;
+      const size_t length = remaining > INT_MAX ? INT_MAX : remaining;
+      const ssize_t n = pread(fd, base + done, length, (off_t)offset + (off_t)done);
+      if (n < 0 && errno == EINTR) continue;
+      if (n <= 0) {
+        error = n == 0 ? EIO : errno;
+        break;
+      }
+      done += n;
+    }
+    if (error == 0 && read_only &&
+        !os2_protect_region(base, bytes, true, executable)) {
+      error = EACCES;
+    }
+  }
+
+  if (error != 0) {
+    DosFreeMemEx(base);
+    errno = error;
+    return NULL;
+  }
+  return base;
+}
+#endif

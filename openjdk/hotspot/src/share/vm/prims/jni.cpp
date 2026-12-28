@@ -88,6 +88,9 @@
 # include "os_windows.inline.hpp"
 # include "thread_windows.inline.hpp"
 #endif
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+# include "os2_thread_events.hpp"
+#endif
 
 static jint CurrentVersion = JNI_VERSION_1_6;
 
@@ -3341,7 +3344,12 @@ _JNI_IMPORT_OR_EXPORT_ jint JNICALL JNI_CreateJavaVM(JavaVM **vm, void **penv, v
    */
   bool can_try_again = true;
 
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  extern jint os2_create_vm(JavaVMInitArgs*, bool*);
+  result = os2_create_vm((JavaVMInitArgs*) args, &can_try_again);
+#else
   result = Threads::create_vm((JavaVMInitArgs*) args, &can_try_again);
+#endif
   if (result == JNI_OK) {
     JavaThread *thread = JavaThread::current();
     /* thread is thread_in_vm here */
@@ -3454,6 +3462,15 @@ static jint attach_current_thread(JavaVM *vm, void **penv, void *_args, bool dae
     return JNI_OK;
   }
 
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  const bool native_stack = os::win32::native_java_threads_enabled();
+  address stack_base = NULL;
+  size_t stack_size = 0;
+  if (native_stack && !os2_attached_stack_bounds(stack_base, stack_size)) {
+    return JNI_ERR;
+  }
+#endif
+
   // Create a thread and mark it as attaching so it will be skipped by the
   // ThreadsListEnumerator - see CR 6404306
   JavaThread* thread = new JavaThread(true);
@@ -3463,7 +3480,15 @@ static jint attach_current_thread(JavaVM *vm, void **penv, void *_args, bool dae
   // be set in order for the Safepoint code to deal with it correctly.
   thread->set_thread_state(_thread_in_vm);
   // Must do this before initialize_thread_local_storage
-  thread->record_stack_base_and_size();
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  if (native_stack) {
+    thread->set_stack_base(stack_base);
+    thread->set_stack_size(stack_size);
+  } else
+#endif
+  {
+    thread->record_stack_base_and_size();
+  }
 
   thread->initialize_thread_local_storage();
 
@@ -3472,7 +3497,14 @@ static jint attach_current_thread(JavaVM *vm, void **penv, void *_args, bool dae
     return JNI_ERR;
   }
   // Enable stack overflow checks
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  if (!thread->create_jni_stack_guard_pages()) {
+    delete thread;
+    return JNI_ERR;
+  }
+#else
   thread->create_stack_guard_pages();
+#endif
 
   thread->initialize_tlab();
 

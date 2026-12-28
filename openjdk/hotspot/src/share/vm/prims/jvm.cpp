@@ -2652,6 +2652,10 @@ static void thread_entry(JavaThread* thread, TRAPS) {
 JVM_ENTRY(void, JVM_StartThread(JNIEnv* env, jobject jthread))
   JVMWrapper("JVM_StartThread");
   JavaThread *native_thread = NULL;
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  const bool native_java_worker = os::win32::native_java_threads_enabled();
+  size_t native_stack_size = 0;
+#endif
 
   // We cannot hold the Threads_lock when we throw an exception,
   // due to rank ordering issues. Example:  we might need to grab the
@@ -2678,20 +2682,41 @@ JVM_ENTRY(void, JVM_StartThread(JNIEnv* env, jobject jthread))
       // size_t (an unsigned type), so avoid passing negative values which would
       // result in really large stacks.
       size_t sz = size > 0 ? (size_t) size : 0;
-      native_thread = new JavaThread(&thread_entry, sz);
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+      if (native_java_worker) {
+        native_stack_size = size > (jlong)max_uintx ? max_uintx : sz;
+      } else
+#endif
+      {
+        native_thread = new JavaThread(&thread_entry, sz);
 
-      // At this point it may be possible that no osthread was created for the
-      // JavaThread due to lack of memory. Check for this situation and throw
-      // an exception if necessary. Eventually we may want to change this so
-      // that we only grab the lock if the thread was created successfully -
-      // then we can also do this check and throw the exception in the
-      // JavaThread constructor.
-      if (native_thread->osthread() != NULL) {
-        // Note: the current thread is not being used within "prepare".
-        native_thread->prepare(jthread);
+        // Report native allocation failure after releasing Threads_lock.
+        if (native_thread->osthread() != NULL) {
+          native_thread->prepare(jthread);
+        }
       }
     }
   }
+
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  if (native_java_worker && !throw_illegal_thread_state) {
+    // Wait for native initialization before publishing the Java thread.
+    native_thread = new JavaThread(&thread_entry, native_stack_size, true);
+    if (native_thread->osthread() != NULL) {
+      {
+        MutexLocker mu(Threads_lock);
+        oop target = JNIHandles::resolve_non_null(jthread);
+        throw_illegal_thread_state = java_lang_Thread::is_stillborn(target) ||
+                                    java_lang_Thread::thread(target) != NULL;
+        if (!throw_illegal_thread_state) native_thread->prepare(jthread);
+      }
+      if (throw_illegal_thread_state) {
+        os::win32::cancel_native_java_thread(native_thread);
+        delete native_thread;
+      }
+    }
+  }
+#endif
 
   if (throw_illegal_thread_state) {
     THROW(vmSymbols::java_lang_IllegalThreadStateException());

@@ -24,14 +24,18 @@
  *
  */
 
-// This code redirects the OS/2 DLL initialization/termination calls to
-// the Windows DllMain() and registers the DLL with Odin
+// Initialize the LX image and its C runtime. The compatibility image also
+// registers with Odin to deliver Windows loader notifications.
 
 #define INCL_DOS
 #define INCL_ERRORS
+#ifdef OS2_NATIVE_LX_INIT
+#include <os2.h>
+#else
 #include <os2wrap.h> // Odin32 OS/2 api wrappers
 #include <odinlx.h>
 #include <misc.h>
+#endif
 
 #include <types.h>
 #ifdef TARGET_COMPILER_gcc
@@ -43,9 +47,10 @@
 // The OS/2 loader supplies the LX handle before Odin registers the DLL.
 #undef DosQueryModuleName
 
+#ifndef OS2_NATIVE_LX_INIT
 extern "C" BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID reserved);
-
 static HMODULE dllHandle = 0;
+#endif
 static HMODULE jvmModule = 0;
 
 bool os2_jvm_module_path(char* path, size_t length)
@@ -65,7 +70,7 @@ bool os2_jvm_module_path(char* path, size_t length)
 // and the last time it is freed for a particular process.  The system
 // linkage convention MUST be used because the operating system loader is
 // calling this function.
-unsigned long SYSTEM _DLL_InitTerm(unsigned long hModule, unsigned long ulFlag)
+unsigned long APIENTRY _DLL_InitTerm(unsigned long hModule, unsigned long ulFlag)
 {
     // If ulFlag is zero then the DLL is being loaded so initialization should
     // be performed.  If ulFlag is 1 then the DLL is being freed so termination
@@ -85,9 +90,11 @@ unsigned long SYSTEM _DLL_InitTerm(unsigned long hModule, unsigned long ulFlag)
 
         jvmModule = hModule;
 
+#ifndef OS2_NATIVE_LX_INIT
         // check that the runtime Odin version matches the compile time version
         // (this will issue a message box and abort the process on mismatch)
         CheckVersionFromHMOD(PE2LX_VERSION, hModule);
+#endif
 
         // Assuming that JVM.DLL is stored in a bin/<type>/ subdirectory (where
         // type is e.g. "client"), we add this directory, as well as its parent
@@ -118,6 +125,7 @@ unsigned long SYSTEM _DLL_InitTerm(unsigned long hModule, unsigned long ulFlag)
             }
         }
 
+#ifndef OS2_NATIVE_LX_INIT
 #ifdef ODIN_FORCE_WIN32_TIB
         // enable __try/__except support
         ForceWin32TIB();
@@ -132,14 +140,17 @@ unsigned long SYSTEM _DLL_InitTerm(unsigned long hModule, unsigned long ulFlag)
 #endif
           break;
         }
+#endif
 
         return 1;
 
     case 1 :
+#ifndef OS2_NATIVE_LX_INIT
         if (dllHandle) {
           UnregisterLxDll(dllHandle);
           dllHandle = 0;
         }
+#endif
         jvmModule = 0;
 #ifdef TARGET_COMPILER_gcc
         // destroy C++ statics

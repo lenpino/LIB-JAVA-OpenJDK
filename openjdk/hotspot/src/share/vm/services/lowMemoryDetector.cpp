@@ -33,6 +33,9 @@
 #include "runtime/mutexLocker.hpp"
 #include "services/lowMemoryDetector.hpp"
 #include "services/management.hpp"
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+# include "os2_thread_events.hpp"
+#endif
 
 LowMemoryDetectorThread* LowMemoryDetector::_detector_thread = NULL;
 volatile bool LowMemoryDetector::_enabled_for_collected_pools = false;
@@ -58,18 +61,31 @@ void LowMemoryDetector::initialize() {
                           string,
                           CHECK);
 
+  LowMemoryDetectorThread* detector = NULL;
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  const bool native = os2_native_core_enabled();
+  if (native) {
+    detector = new LowMemoryDetectorThread(&low_memory_detector_thread_entry);
+  }
+#endif
   {
     MutexLocker mu(Threads_lock);
-    _detector_thread = new LowMemoryDetectorThread(&low_memory_detector_thread_entry);
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+    if (!native)
+#endif
+    {
+      detector = new LowMemoryDetectorThread(&low_memory_detector_thread_entry);
+    }
 
     // At this point it may be possible that no osthread was created for the
     // JavaThread due to lack of memory. We would have to throw an exception
     // in that case. However, since this must work and we do not allow
     // exceptions anyway, check and abort if this fails.
-    if (_detector_thread == NULL || _detector_thread->osthread() == NULL) {
+    if (detector == NULL || detector->osthread() == NULL) {
       vm_exit_during_initialization("java.lang.OutOfMemoryError",
                                     "unable to create new native thread");
     }
+    _detector_thread = detector;
 
     java_lang_Thread::set_thread(thread_oop(), _detector_thread);
     java_lang_Thread::set_priority(thread_oop(), NearMaxPriority);

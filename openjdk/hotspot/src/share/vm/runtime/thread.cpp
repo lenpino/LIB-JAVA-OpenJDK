@@ -88,6 +88,9 @@
 # include "os_windows.inline.hpp"
 # include "thread_windows.inline.hpp"
 #endif
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+# include "os2_thread_events.hpp"
+#endif
 #ifndef SERIALGC
 #include "gc_implementation/concurrentMarkSweep/concurrentMarkSweepThread.hpp"
 #include "gc_implementation/g1/concurrentMarkThread.inline.hpp"
@@ -277,6 +280,9 @@ void Thread::initialize_thread_local_storage() {
 }
 
 void Thread::record_stack_base_and_size() {
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  if (osthread() != NULL && osthread()->native_thread_start() != NULL) return;
+#endif
   set_stack_base(os::current_stack_base());
   set_stack_size(os::current_stack_size());
 }
@@ -1284,6 +1290,9 @@ void JavaThread::initialize() {
   _in_deopt_handler = 0;
   _doing_unsafe_access = false;
   _stack_guard_state = stack_guard_unused;
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  _jni_stack_guard_restore = 0;
+#endif
   _exception_oop = NULL;
   _exception_pc  = 0;
   _exception_handler_pc = 0;
@@ -1392,7 +1401,11 @@ void JavaThread::block_if_vm_exited() {
 // Remove this ifdef when C1 is ported to the compiler interface.
 static void compiler_thread_entry(JavaThread* thread, TRAPS);
 
-JavaThread::JavaThread(ThreadFunction entry_point, size_t stack_sz) :
+JavaThread::JavaThread(ThreadFunction entry_point, size_t stack_sz
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+                       , bool native_java_worker
+#endif
+                       ) :
   Thread()
 #ifndef SERIALGC
   , _satb_mark_queue(&_satb_mark_queue_set),
@@ -1405,6 +1418,12 @@ JavaThread::JavaThread(ThreadFunction entry_point, size_t stack_sz) :
   initialize();
   _is_attaching = false;
   set_entry_point(entry_point);
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  if (native_java_worker) {
+    os::win32::create_native_java_thread(this, stack_sz);
+    return;
+  }
+#endif
   // Create the native thread itself.
   // %note runtime_23
   os::ThreadType thr_type = os::java_thread;
@@ -1471,13 +1490,18 @@ void JavaThread::run() {
   // used to test validitity of stack trace backs
   this->record_base_of_stack_pointer();
 
-  // Record real stack base and size.
-  this->record_stack_base_and_size();
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  if (osthread()->native_thread_start() == NULL)
+#endif
+  {
+    // Record real stack base and size.
+    this->record_stack_base_and_size();
 
-  // Initialize thread local storage; set before calling MutexLocker
-  this->initialize_thread_local_storage();
+    // Initialize thread local storage; set before calling MutexLocker.
+    this->initialize_thread_local_storage();
 
-  this->create_stack_guard_pages();
+    this->create_stack_guard_pages();
+  }
 
   this->cache_global_variables();
 
@@ -2296,10 +2320,45 @@ void JavaThread::create_stack_guard_pages() {
   }
 }
 
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+bool JavaThread::create_jni_stack_guard_pages() {
+  if (!os::uses_stack_guard_pages()) return true;
+  const size_t page_size = os::vm_page_size();
+  const size_t stack_pages = stack_size() / page_size;
+  const size_t red = StackRedPages;
+  const size_t yellow = StackYellowPages;
+  if (red >= stack_pages || yellow >= stack_pages - red) {
+    warning("JNI stack is too small for its guard zones");
+    return false;
+  }
+  char* base = (char*)(stack_base() - stack_size());
+  size_t bytes = (red + yellow) * page_size;
+  if (!os::win32::create_jni_stack_guards(base, bytes, _jni_stack_guard_restore)) {
+    return false;
+  }
+  if (_jni_stack_guard_restore == 0) {
+    create_stack_guard_pages();
+  } else {
+    _stack_guard_state = stack_guard_enabled;
+  }
+  return true;
+}
+#endif
+
 void JavaThread::remove_stack_guard_pages() {
   if (_stack_guard_state == stack_guard_unused) return;
   address low_addr = stack_base() - stack_size();
   size_t len = (StackYellowPages + StackRedPages) * os::vm_page_size();
+
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  if (_jni_stack_guard_restore != 0) {
+    if (os::win32::remove_jni_stack_guards((char*)low_addr, len, _jni_stack_guard_restore)) {
+      _jni_stack_guard_restore = 0;
+      _stack_guard_state = stack_guard_unused;
+    }
+    return;
+  }
+#endif
 
   if (os::allocate_stack_guard_pages()) {
     if (os::remove_stack_guard_pages((char *) low_addr, len)) {
@@ -3009,6 +3068,15 @@ jint Threads::create_vm(JavaVMInitArgs* args, bool* canTryAgain) {
   // Initialize the os module before using TLS
   os::init();
 
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  const bool native_stack = os::win32::native_java_threads_enabled();
+  address stack_base = NULL;
+  size_t stack_size = 0;
+  if (native_stack && !os2_attached_stack_bounds(stack_base, stack_size)) {
+    return JNI_ERR;
+  }
+#endif
+
   // Initialize system properties.
   Arguments::init_system_properties();
 
@@ -3072,7 +3140,15 @@ jint Threads::create_vm(JavaVMInitArgs* args, bool* canTryAgain) {
   // change the stack size recorded here to one based on the java thread
   // stacksize. This adjusted size is what is used to figure the placement
   // of the guard pages.
-  main_thread->record_stack_base_and_size();
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  if (native_stack) {
+    main_thread->set_stack_base(stack_base);
+    main_thread->set_stack_size(stack_size);
+  } else
+#endif
+  {
+    main_thread->record_stack_base_and_size();
+  }
   main_thread->initialize_thread_local_storage();
 
   main_thread->set_active_handles(JNIHandleBlock::allocate_block());
@@ -3087,7 +3163,13 @@ jint Threads::create_vm(JavaVMInitArgs* args, bool* canTryAgain) {
 
   // Enable guard page *after* os::create_main_thread(), otherwise it would
   // crash Linux VM, see notes in os_linux.cpp.
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  if (!main_thread->create_jni_stack_guard_pages()) {
+    vm_exit_during_initialization("Could not create primordial stack guards");
+  }
+#else
   main_thread->create_stack_guard_pages();
+#endif
 
   // Initialize Java-Level synchronization subsystem
   ObjectMonitor::Initialize() ;

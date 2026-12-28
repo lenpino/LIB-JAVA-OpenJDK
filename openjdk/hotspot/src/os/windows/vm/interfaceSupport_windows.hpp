@@ -27,7 +27,14 @@
 
 // Contains inlined functions for class InterfaceSupport
 
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+static void os2_serialize_memory(JavaThread* thread);
+#endif
+
 static inline void serialize_memory(JavaThread *thread) {
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  os2_serialize_memory(thread);
+#else
   // due to chained nature of SEH handlers we have to be sure
   // that our handler is always last handler before an attempt to write
   // into serialization page - it can fault if we access this page
@@ -41,6 +48,7 @@ static inline void serialize_memory(JavaThread *thread) {
   } __except (os::win32::
               serialize_fault_filter((_EXCEPTION_POINTERS*)_exception_info()))
     {}
+#endif
 }
 
 #endif // OS_WINDOWS_VM_INTERFACESUPPORT_WINDOWS_HPP

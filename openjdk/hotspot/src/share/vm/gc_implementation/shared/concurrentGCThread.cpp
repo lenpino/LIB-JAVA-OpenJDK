@@ -31,6 +31,9 @@
 #include "runtime/interfaceSupport.hpp"
 #include "runtime/java.hpp"
 #include "runtime/javaCalls.hpp"
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+# include "os2_thread_events.hpp"
+#endif
 
 // CopyrightVersion 1.2
 
@@ -206,10 +209,19 @@ SurrogateLockerThread* SurrogateLockerThread::make(TRAPS) {
                           string,
                           CHECK_NULL);
 
-  SurrogateLockerThread* res;
+  SurrogateLockerThread* res = NULL;
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  const bool native = os2_native_core_enabled();
+  if (native) res = new SurrogateLockerThread();
+#endif
   {
     MutexLocker mu(Threads_lock);
-    res = new SurrogateLockerThread();
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+    if (!native)
+#endif
+    {
+      res = new SurrogateLockerThread();
+    }
 
     // At this point it may be possible that no osthread was created for the
     // JavaThread due to lack of memory. We would have to throw an exception

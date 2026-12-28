@@ -28,9 +28,14 @@
 #include "services/attachListener.hpp"
 #include "services/dtraceAttacher.hpp"
 
+#ifndef OS2_NATIVE_CORE
 #include <windows.h>
+#endif
 #include <signal.h>             // SIGBREAK
 
+enum { ATTACH_ERROR_DISABLED = 100 };
+
+#ifndef OS2_NATIVE_CORE
 // The AttachListener thread services a queue of operations. It blocks in the dequeue
 // function until an operation is enqueued. A client enqueues an operation by creating
 // a thread in this process using the Win32 CreateRemoteThread function. That thread
@@ -88,7 +93,6 @@ class Win32AttachListener: AllStatic {
 
  public:
   enum {
-    ATTACH_ERROR_DISABLED               = 100,              // error codes
     ATTACH_ERROR_RESOURCE               = 101,
     ATTACH_ERROR_ILLEGALARG             = 102,
     ATTACH_ERROR_INTERNAL               = 103
@@ -370,6 +374,11 @@ int AttachListener::pd_init() {
 bool AttachListener::init_at_startup() {
   return os::win32::is_nt();
 }
+#else
+AttachOperation* AttachListener::dequeue() { return NULL; }
+int AttachListener::pd_init() { return -1; }
+bool AttachListener::init_at_startup() { return false; }
+#endif
 
 // no trigger mechanism on Windows to start Attach Listener lazily
 bool AttachListener::is_init_trigger() {
@@ -401,7 +410,11 @@ void AttachListener::pd_detachall() {
 extern "C" {
   JNIEXPORT jint JNICALL
     JVM_EnqueueOperation(char* cmd, char* arg0, char* arg1, char* arg2, char* pipename) {
+#ifdef OS2_NATIVE_CORE
+      return ATTACH_ERROR_DISABLED;
+#else
       return (jint)Win32AttachListener::enqueue(cmd, arg0, arg1, arg2, pipename);
+#endif
     }
 
 } // extern

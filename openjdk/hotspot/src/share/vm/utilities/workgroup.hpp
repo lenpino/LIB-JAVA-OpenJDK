@@ -140,6 +140,8 @@ protected:
   int _started_workers;
   // The number of finished workers.
   int _finished_workers;
+  // Workers that have left their task loop after a shutdown request.
+  int _terminated_workers;
 public:
   // Accessors for fields
   Monitor* monitor() const {

@@ -228,8 +228,8 @@ void VMThread::create() {
   guarantee(_vm_queue != NULL, "just checking");
 
 #if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
-  if (!os2_create_vm_completion()) {
-    vm_exit_during_initialization("Could not allocate VM thread completion event");
+  if (!os2_create_vm_completion(!os::win32::native_java_threads_enabled())) {
+    vm_exit_during_initialization("Could not initialize VM thread completion resources");
   }
 #else
   _terminate_lock = new Monitor(Mutex::safepoint, "VMThread::_terminate_lock", true);
@@ -350,7 +350,7 @@ void VMThread::wait_for_vm_thread_exit() {
   // otherwise we will hang, since there is no one can end the safepoint.
 
 #if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
-  os2_wait_for_vm_completion();
+  os2_wait_for_vm_completion(!os::win32::native_java_threads_enabled());
   _terminated = true;
 #else
   // Wait until VM thread is terminated

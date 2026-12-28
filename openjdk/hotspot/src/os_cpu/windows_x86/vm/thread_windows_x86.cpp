@@ -47,17 +47,9 @@ bool JavaThread::pd_get_top_frame_for_signal_handler(frame* fr_addr,
   // we try to glean some information out of the CONTEXT
   // if we were running Java code when SIGPROF came in.
   if (isInJava) {
-    CONTEXT* uc = (CONTEXT*)ucontext;
-
-#ifdef AMD64
-    intptr_t* ret_fp = (intptr_t*) uc->Rbp;
-    intptr_t* ret_sp = (intptr_t*) uc->Rsp;
-    ExtendedPC addr = ExtendedPC((address)uc->Rip);
-#else
-    intptr_t* ret_fp = (intptr_t*) uc->Ebp;
-    intptr_t* ret_sp = (intptr_t*) uc->Esp;
-    ExtendedPC addr = ExtendedPC((address)uc->Eip);
-#endif // AMD64
+    intptr_t* ret_sp;
+    intptr_t* ret_fp;
+    ExtendedPC addr = os::fetch_frame_from_context(ucontext, &ret_sp, &ret_fp);
     if (addr.pc() == NULL || ret_sp == NULL ) {
       // CONTEXT wasn't useful
       return false;

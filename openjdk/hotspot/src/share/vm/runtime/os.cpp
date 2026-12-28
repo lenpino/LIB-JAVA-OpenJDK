@@ -327,8 +327,15 @@ void os::signal_init() {
 
     os::signal_init_pd();
 
+    JavaThread* signal_thread = NULL;
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+    if (os::win32::native_java_threads_enabled()) {
+      // Native startup acknowledges readiness before the dispatcher is published.
+      signal_thread = new JavaThread(&signal_thread_entry, 0, true);
+    }
+#endif
     { MutexLocker mu(Threads_lock);
-      JavaThread* signal_thread = new JavaThread(&signal_thread_entry);
+      if (signal_thread == NULL) signal_thread = new JavaThread(&signal_thread_entry);
 
       // At this point it may be possible that no osthread was created for the
       // JavaThread due to lack of memory. We would have to throw an exception

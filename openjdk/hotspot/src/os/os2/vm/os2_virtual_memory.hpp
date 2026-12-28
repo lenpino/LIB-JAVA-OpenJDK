@@ -10,5 +10,8 @@ bool os2_split_reserved_memory(char* base, size_t bytes, size_t split, bool real
 bool os2_commit_pages(char* base, size_t bytes, bool executable);
 bool os2_decommit_pages(char* base, size_t bytes);
 bool os2_unmap_archive_region(char* base, size_t bytes, bool executable);
+char* os2_load_archive_region(int fd, size_t offset, char* requested,
+                              size_t bytes, bool read_only, bool executable);
+bool os2_protect_region(char* base, size_t bytes, bool read_only, bool executable);
 
 #endif

@@ -30,4 +30,6 @@
 #include "utilities/events.hpp"
 
 // put OS-includes here
+#ifndef OS2_NATIVE_CORE
 # include <windows.h>
+#endif

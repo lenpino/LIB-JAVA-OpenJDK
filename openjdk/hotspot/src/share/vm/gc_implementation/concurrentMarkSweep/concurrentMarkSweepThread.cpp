@@ -189,6 +189,19 @@ void ConcurrentMarkSweepThread::stop() {
       Terminator_lock->wait();
     }
   }
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  if (os::win32::native_java_threads_enabled()) {
+    AbstractWorkGang* gang = _collector->conc_workers();
+    if (gang != NULL) {
+      // The coordinator has returned from its last collection. No new
+      // concurrent tasks can be submitted to this gang.
+      gang->stop();
+      if (PrintGCDetails) {
+        gclog_or_tty->print_cr("[CMS concurrent workers stopped: %d]", gang->total_workers());
+      }
+    }
+  }
+#endif
 }
 
 void ConcurrentMarkSweepThread::threads_do(ThreadClosure* tc) {

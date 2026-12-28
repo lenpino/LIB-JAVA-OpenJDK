@@ -91,7 +91,9 @@
 #include <stdint.h>
 #include <sys/types.h>
 #ifdef __WIN32OS2__
+#ifndef OS2_NATIVE_CORE
 #include <excpt.h>
+#endif
 // compiler's select() would conflict with Winsock
 #define select __io_select
 #include <io.h>

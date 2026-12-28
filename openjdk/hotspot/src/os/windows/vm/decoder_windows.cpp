@@ -26,6 +26,32 @@
 #include "prims/jvm.h"
 #include "utilities/decoder.hpp"
 
+#ifdef OS2_NATIVE_CORE
+
+// Native frame reporting resolves the LX module and its offset separately.
+void Decoder::initialize() {
+  _initialized = true;
+  _decoder_status = helper_not_found;
+}
+
+void Decoder::uninitialize() {
+  _initialized = false;
+}
+
+bool Decoder::can_decode_C_frame_in_vm() {
+  return false;
+}
+
+Decoder::decoder_status Decoder::decode(address addr, char* buf, int buflen,
+                                        int* offset) {
+  return helper_not_found;
+}
+
+bool Decoder::demangle(const char* symbol, char* buf, int buflen) {
+  return false;
+}
+
+#else
 HMODULE                   Decoder::_dbghelp_handle = NULL;
 bool                      Decoder::_can_decode_in_vm = false;
 pfn_SymGetSymFromAddrXX   Decoder::_pfnSymGetSymFromAddrXX = NULL;
@@ -124,4 +150,5 @@ bool Decoder::demangle(const char* symbol, char *buf, int buflen) {
   return _pfnUndecorateSymbolName != NULL &&
          _pfnUndecorateSymbolName(symbol, buf, buflen, UNDNAME_COMPLETE);
 }
+#endif
 

@@ -30,6 +30,10 @@
 
 
 void VMError::show_message_box(char *buf, int buflen) {
+#ifdef OS2_NATIVE_CORE
+  error_string(buf, buflen);
+  os::message_box("Unexpected error", buf);
+#else
   bool yes;
   do {
     error_string(buf, buflen);
@@ -58,6 +62,7 @@ void VMError::show_message_box(char *buf, int buflen) {
       yes = false;
     }
   } while (yes);
+#endif
 }
 
 int VMError::get_resetted_sigflags(int sig) {
@@ -68,6 +73,7 @@ address VMError::get_resetted_sighandler(int sig) {
   return NULL;
 }
 
+#ifndef OS2_NATIVE_CORE
 LONG WINAPI crash_handler(struct _EXCEPTION_POINTERS* exceptionInfo) {
   DWORD exception_code = exceptionInfo->ExceptionRecord->ExceptionCode;
   VMError err(NULL, exception_code, NULL,
@@ -75,7 +81,10 @@ LONG WINAPI crash_handler(struct _EXCEPTION_POINTERS* exceptionInfo) {
   err.report_and_die();
   return EXCEPTION_CONTINUE_SEARCH;
 }
+#endif
 
 void VMError::reset_signal_handlers() {
+#ifndef OS2_NATIVE_CORE
   SetUnhandledExceptionFilter(crash_handler);
+#endif
 }

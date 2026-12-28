@@ -96,17 +96,22 @@ endif
  
 IMPLIB = emximp
 
-# Odin SDK
-
 CPP_FLAGS += -D__WIN32OS2__ -D__i386__ -DSTRICT -D_POSIX_SOURCE \
              -D_POSIX_C_SOURCE=200112 -D_EMX_SOURCE -D_XOPEN_SOURCE=600 \
         	 -D_SVID_SOURCE -DOS2EMX_PLAIN_CHAR
-CPP_FLAGS += -I$(ALT_ODINSDK_HEADERS_PATH)/Win -I$(ALT_ODINSDK_HEADERS_PATH)
+PRODUCT_LINK_FLAGS      += -s
+FASTDEBUG_LINK_FLAGS    += -s
+DEBUG_LINK_FLAGS        += -g
 
-PRODUCT_LINK_FLAGS      += -s -L$(ALT_ODINSDK_LIB_PATH)
-FASTDEBUG_LINK_FLAGS    += -s -L$(firstword $(ALT_ODINSDK_DBGLIB_PATH) $(ALT_ODINSDK_LIB_PATH))
-DEBUG_LINK_FLAGS        += -g -L$(firstword $(ALT_ODINSDK_DBGLIB_PATH) $(ALT_ODINSDK_LIB_PATH))
-
+# Only the compatibility build links the Odin SDK libraries.
+ifneq ($(OS2_NATIVE_CORE),1)
+ifneq ($(strip $(ALT_ODINSDK_HEADERS_PATH)),)
+CPP_FLAGS               += -I$(ALT_ODINSDK_HEADERS_PATH)/Win -I$(ALT_ODINSDK_HEADERS_PATH)
+endif
+PRODUCT_LINK_FLAGS      += -L$(ALT_ODINSDK_LIB_PATH)
+FASTDEBUG_LINK_FLAGS    += -L$(firstword $(ALT_ODINSDK_DBGLIB_PATH) $(ALT_ODINSDK_LIB_PATH))
+DEBUG_LINK_FLAGS        += -L$(firstword $(ALT_ODINSDK_DBGLIB_PATH) $(ALT_ODINSDK_LIB_PATH))
 LINK_FLAGS  += -lkernel32.lib -luser32.lib -lgdi32.lib -lwinspool.lib \
                -lcomdlg32.lib -ladvapi32.lib -lshell32.lib -lole32.lib \
                -loleaut32.lib -lWsock32.lib -lwinmm.lib -llibwrap.lib
+endif

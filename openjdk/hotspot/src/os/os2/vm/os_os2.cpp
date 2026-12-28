@@ -30,7 +30,11 @@
 #define INCL_DOSMISC
 #define INCL_DOSERRORS
 #define INCL_DOSSEMAPHORES
-#include <os2wrap2.h>
+namespace os2_native {
+#include <os2.h>
+static const ULONG indefinite_wait = SEM_INDEFINITE_WAIT;
+}
+#include "os2_fs.hpp"
 
 // no precompiled headers
 #include "prims/jvm.h"
@@ -40,24 +44,103 @@
 #include "runtime/osThread.hpp"
 #include "os2_thread_events.hpp"
 
+// Restore the caller's selector after the native DOS call returns.
+#define OS2_DOS_CALL(call) ({ \
+    const unsigned short saved_fs = os2_enter_native_fs(); \
+    const os2_native::APIRET result = (call); \
+    os2_restore_fs(saved_fs); \
+    result; \
+})
+
+#ifndef OS2_NATIVE_CORE
+extern bool os2_set_hybrid_event(void* handle);
+extern bool os2_reset_hybrid_event(void* handle);
+#endif
+
+#ifdef OS2_NATIVE_CORE
+#define DIR KLibcDirectory
+#define dirent KLibcDirectoryEntry
+#include <dirent.h>
+#undef dirent
+#undef DIR
+#include <errno.h>
+#include <sys/time.h>
+
+// Keep the kLIBC stream and its entry type private.
+struct OS2Directory {
+    KLibcDirectory* stream;
+    struct dirent entry;
+};
+
+DIR* os::opendir(const char* path) {
+    KLibcDirectory* stream = ::opendir(path);
+    if (stream == NULL) return NULL;
+    OS2Directory* directory = (OS2Directory*)::malloc(sizeof(OS2Directory));
+    if (directory == NULL) {
+        ::closedir(stream);
+        errno = ENOMEM;
+        return NULL;
+    }
+    directory->stream = stream;
+    return directory;
+}
+
+struct dirent* os::readdir(DIR* dir, struct dirent* unused) {
+    const KLibcDirectoryEntry* entry = ::readdir(dir->stream);
+    if (entry == NULL) return NULL;
+    const size_t length = strlen(entry->d_name);
+    if (length >= sizeof(dir->entry.d_name)) {
+        errno = ENAMETOOLONG;
+        return NULL;
+    }
+    memcpy(dir->entry.d_name, entry->d_name, length + 1);
+    return &dir->entry;
+}
+
+int os::closedir(DIR* dir) {
+    const int rc = ::closedir(dir->stream);
+    ::free(dir);
+    return rc;
+}
+
+bool os::dir_is_empty(const char* path) {
+    DIR* directory = os::opendir(path);
+    if (directory == NULL) return true;
+    bool empty = true;
+    struct dirent* entry;
+    while ((entry = os::readdir(directory, NULL)) != NULL) {
+        if (strcmp(entry->d_name, ".") != 0 && strcmp(entry->d_name, "..") != 0) {
+            empty = false;
+            break;
+        }
+    }
+    os::closedir(directory);
+    return empty;
+}
+
+const char* os::get_temp_directory() {
+    const char* path = ::getenv("TMP");
+    if (path == NULL || *path == '\0') path = ::getenv("TEMP");
+    if (path == NULL || *path == '\0') path = ::getenv("TMPDIR");
+    return path == NULL || *path == '\0' ? "." : path;
+}
+
+jlong os2_wall_clock_ticks() {
+    struct timeval now;
+    guarantee(gettimeofday(&now, NULL) == 0, "Could not read the OS/2 wall clock");
+    return (jlong)now.tv_sec * 10000000 + (jlong)now.tv_usec * 10;
+}
+#endif
+
 #define MIN2(x, y) (((x) < (y))? (x) : (y))
 
 #if !defined(COMPILER1) && !defined(COMPILER2)
-#include "os2_delay.hpp"
-
-// os2wrap2.h still aliases these calls to Odin's FS-switching wrappers.
-#undef DosLoadModule
-#undef DosQueryProcAddr
-#undef DosFreeModule
-#undef DosAllocThreadLocalMemory
-#undef DosFreeThreadLocalMemory
-
 void* os::dll_load(const char* name, char* ebuf, int ebuflen) {
-    os2_HMODULE module;
-    char failed[os2_CCHMAXPATH] = "";
-    os2_APIRET rc = DosLoadModule((os2_PSZ)failed, sizeof(failed),
-                                 (os2_PCSZ)name, &module);
-    if (rc == os2_NO_ERROR) {
+    os2_native::HMODULE module;
+    char failed[CCHMAXPATH] = "";
+    os2_native::APIRET rc = os2_native::DosLoadModule((os2_native::PSZ)failed, sizeof(failed),
+                                 (os2_native::PCSZ)name, &module);
+    if (rc == NO_ERROR) {
         return (void*)module;
     }
     if (ebuf != NULL && ebuflen > 0) {
@@ -70,20 +153,20 @@ void* os::dll_load(const char* name, char* ebuf, int ebuflen) {
 }
 
 void* os::dll_lookup(void* lib, const char* name) {
-    os2_PFN entry;
-    os2_APIRET rc = DosQueryProcAddr((os2_HMODULE)lib, 0,
-                                    (os2_PCSZ)name, &entry);
-    return rc == os2_NO_ERROR ? (void*)entry : NULL;
+    os2_native::PFN entry;
+    os2_native::APIRET rc = os2_native::DosQueryProcAddr((os2_native::HMODULE)lib, 0,
+                                    (os2_native::PCSZ)name, &entry);
+    return rc == NO_ERROR ? (void*)entry : NULL;
 }
 
 void os::dll_unload(void* lib) {
-    DosFreeModule((os2_HMODULE)lib);
+    os2_native::DosFreeModule((os2_native::HMODULE)lib);
 }
 
 int os::allocate_thread_local_storage() {
-    os2_PULONG slot = NULL;
-    const os2_APIRET rc = DosAllocThreadLocalMemory(1, &slot);
-    if (rc != os2_NO_ERROR) {
+    os2_native::PULONG slot = NULL;
+    const os2_native::APIRET rc = os2_native::DosAllocThreadLocalMemory(1, &slot);
+    if (rc != NO_ERROR) {
         char detail[64];
         jio_snprintf(detail, sizeof(detail),
                      "DosAllocThreadLocalMemory returned %lu", (unsigned long)rc);
@@ -94,9 +177,9 @@ int os::allocate_thread_local_storage() {
 }
 
 void os::free_thread_local_storage(int index) {
-    const os2_APIRET rc =
-        DosFreeThreadLocalMemory(reinterpret_cast<os2_PULONG>(static_cast<uintptr_t>(index)));
-    guarantee(rc == os2_NO_ERROR, "Could not free HotSpot thread-local storage");
+    const os2_native::APIRET rc =
+        os2_native::DosFreeThreadLocalMemory(reinterpret_cast<os2_native::PULONG>(static_cast<uintptr_t>(index)));
+    guarantee(rc == NO_ERROR, "Could not free HotSpot thread-local storage");
 }
 
 void os::thread_local_storage_at_put(int index, void* value) {
@@ -114,23 +197,23 @@ void* os::thread_local_storage_at(int index) {
 
 os::YieldResult os::NakedYield() {
     // A 1 ms delay lets lower-priority ready threads run too.
-    return os2_delay(1) == os2_NO_ERROR ? os::YIELD_SWITCHED : os::YIELD_NONEREADY;
+    return OS2_DOS_CALL(os2_native::DosSleep(1)) == NO_ERROR ? os::YIELD_SWITCHED : os::YIELD_NONEREADY;
 }
 
 void os::yield_all(int attempts) {
-    os2_delay(1);
+    OS2_DOS_CALL(os2_native::DosSleep(1));
 }
 
 // Keep the Java interrupt bit and the two event views in the same critical
 // section. The Odin event is borrowed by GA5's process-wait implementation.
 bool os2_create_interrupt_event(OSThread* thread) {
-    os2_HEV event;
-    os2_HMTX mutex;
-    if (DosCreateEventSem(NULL, &event, 0, FALSE) != os2_NO_ERROR) {
+    os2_native::HEV event;
+    os2_native::HMTX mutex;
+    if (OS2_DOS_CALL(os2_native::DosCreateEventSem(NULL, &event, 0, FALSE)) != NO_ERROR) {
         return false;
     }
-    if (DosCreateMutexSem(NULL, &mutex, 0, FALSE) != os2_NO_ERROR) {
-        guarantee(DosCloseEventSem(event) == os2_NO_ERROR, "Could not close interrupt event");
+    if (OS2_DOS_CALL(os2_native::DosCreateMutexSem(NULL, &mutex, 0, FALSE)) != NO_ERROR) {
+        guarantee(OS2_DOS_CALL(os2_native::DosCloseEventSem(event)) == NO_ERROR, "Could not close interrupt event");
         return false;
     }
     thread->set_native_interrupt(event, mutex);
@@ -138,45 +221,59 @@ bool os2_create_interrupt_event(OSThread* thread) {
 }
 
 void os2_close_interrupt_event(OSThread* thread) {
-    guarantee(DosCloseMutexSem(thread->interrupt_mutex()) == os2_NO_ERROR,
+    guarantee(OS2_DOS_CALL(os2_native::DosCloseMutexSem(thread->interrupt_mutex())) == NO_ERROR,
               "Could not close interrupt mutex");
-    guarantee(DosCloseEventSem(thread->native_interrupt_event()) == os2_NO_ERROR,
+    guarantee(OS2_DOS_CALL(os2_native::DosCloseEventSem(thread->native_interrupt_event())) == NO_ERROR,
               "Could not close interrupt event");
 }
 
 static void lock_interrupt(OSThread* thread) {
-    os2_APIRET rc;
+    os2_native::APIRET rc;
     do {
-        rc = DosRequestMutexSem(thread->interrupt_mutex(), os2_SEM_INDEFINITE_WAIT);
-    } while (rc == os2_ERROR_INTERRUPT);
-    guarantee(rc == os2_NO_ERROR, "Could not acquire interrupt mutex");
+        rc = OS2_DOS_CALL(os2_native::DosRequestMutexSem(thread->interrupt_mutex(), os2_native::indefinite_wait));
+    } while (rc == ERROR_INTERRUPT);
+    guarantee(rc == NO_ERROR, "Could not acquire interrupt mutex");
+    __sync_synchronize();
+}
+
+static void unlock_interrupt(OSThread* thread) {
+    __sync_synchronize();
+    guarantee(OS2_DOS_CALL(os2_native::DosReleaseMutexSem(thread->interrupt_mutex())) == NO_ERROR,
+              "Could not release interrupt mutex");
 }
 
 void os2_post_interrupt(OSThread* thread) {
     lock_interrupt(thread);
     if (!thread->interrupted()) {
         thread->set_interrupted(true);
-        OrderAccess::release();
-        guarantee(SetEvent(thread->interrupt_event()), "Could not post Odin interrupt event");
-        guarantee(DosPostEventSem(thread->native_interrupt_event()) == os2_NO_ERROR,
+#ifndef OS2_NATIVE_CORE
+        if (thread->interrupt_event() != NULL) {
+            // GA5 can wake on the borrowed event without acquiring this mutex.
+            __sync_synchronize();
+            guarantee(os2_set_hybrid_event(thread->interrupt_event()), "Could not post Odin interrupt event");
+        }
+#endif
+        guarantee(OS2_DOS_CALL(os2_native::DosPostEventSem(thread->native_interrupt_event())) == NO_ERROR,
                   "Could not post native interrupt event");
     }
-    guarantee(DosReleaseMutexSem(thread->interrupt_mutex()) == os2_NO_ERROR,
-              "Could not release interrupt mutex");
+    unlock_interrupt(thread);
 }
 
 bool os2_interrupted(OSThread* thread, bool clear) {
     lock_interrupt(thread);
     const bool interrupted = thread->interrupted();
     if (interrupted && clear) {
-        os2_ULONG count;
-        guarantee(DosResetEventSem(thread->native_interrupt_event(), &count) == os2_NO_ERROR,
+        os2_native::ULONG count;
+        guarantee(OS2_DOS_CALL(os2_native::DosResetEventSem(thread->native_interrupt_event(), &count)) == NO_ERROR,
                   "Could not reset native interrupt event");
-        guarantee(ResetEvent(thread->interrupt_event()), "Could not reset Odin interrupt event");
+#ifndef OS2_NATIVE_CORE
+        if (thread->interrupt_event() != NULL) {
+            guarantee(os2_reset_hybrid_event(thread->interrupt_event()), "Could not reset Odin interrupt event");
+        }
+#endif
         thread->set_interrupted(false);
     }
-    guarantee(DosReleaseMutexSem(thread->interrupt_mutex()) == os2_NO_ERROR,
-              "Could not release interrupt mutex");
+    unlock_interrupt(thread);
     return interrupted;
 }
 
@@ -185,9 +282,9 @@ int os2_wait_for_interrupt(OSThread* thread, unsigned long timeout) {
     const jlong started = os::javaTimeNanos();
     unsigned long remaining = timeout;
     for (;;) {
-        const os2_APIRET rc = DosWaitEventSem(thread->native_interrupt_event(), remaining);
-        if (rc == os2_ERROR_TIMEOUT) return OS_TIMEOUT;
-        guarantee(rc == os2_NO_ERROR || rc == os2_ERROR_INTERRUPT,
+        const os2_native::APIRET rc = OS2_DOS_CALL(os2_native::DosWaitEventSem(thread->native_interrupt_event(), remaining));
+        if (rc == ERROR_TIMEOUT) return OS_TIMEOUT;
+        guarantee(rc == NO_ERROR || rc == ERROR_INTERRUPT,
                   "Could not wait for native interrupt event");
         if (os2_interrupted(thread, true)) return OS_INTRPT;
         const jlong elapsed = (os::javaTimeNanos() - started) / nanos_per_millisecond;
@@ -196,45 +293,66 @@ int os2_wait_for_interrupt(OSThread* thread, unsigned long timeout) {
     }
 }
 
-static os2_HEV vm_completion;
-static os2_TID completing_vm_thread;
+static os2_native::HEV vm_completion;
+static os2_native::TID completing_vm_thread;
+static void* vm_image_reference;
 
-bool os2_create_vm_completion() {
-    return DosCreateEventSem(NULL, &vm_completion, 0, FALSE) == os2_NO_ERROR;
+extern bool os2_jvm_module_path(char* path, size_t length);
+
+bool os2_create_vm_completion(bool join_odin_thread) {
+    if (OS2_DOS_CALL(os2_native::DosCreateEventSem(NULL, &vm_completion, 0, FALSE)) != NO_ERROR) {
+        return false;
+    }
+    if (!join_odin_thread && vm_image_reference == NULL) {
+        // A JNI host may release its loader reference after DestroyJavaVM.
+        // Keep the final return and the native-to-Java barriers mapped until process exit.
+        char path[CCHMAXPATH];
+        if (os2_jvm_module_path(path, sizeof(path))) {
+            vm_image_reference = os::dll_load(path, NULL, 0);
+        }
+        if (vm_image_reference == NULL) {
+            os2_close_vm_completion();
+            return false;
+        }
+    }
+    return true;
 }
 
-void os2_signal_vm_completion() {
-    os2_PTIB tib;
-    guarantee(DosGetInfoBlocks(&tib, NULL) == os2_NO_ERROR,
-              "Could not identify the terminating VM thread");
-    completing_vm_thread = tib->tib_ptib2->tib2_ultid;
+void os2_signal_vm_completion(bool join_odin_thread) {
+    if (join_odin_thread) {
+        os2_native::PTIB tib;
+        guarantee(OS2_DOS_CALL(os2_native::DosGetInfoBlocks(&tib, NULL)) == NO_ERROR,
+                  "Could not identify the terminating VM thread");
+        completing_vm_thread = tib->tib_ptib2->tib2_ultid;
+    }
     OrderAccess::release();
-    guarantee(DosPostEventSem(vm_completion) == os2_NO_ERROR,
+    guarantee(OS2_DOS_CALL(os2_native::DosPostEventSem(vm_completion)) == NO_ERROR,
               "Could not signal VM thread completion");
 }
 
-void os2_wait_for_vm_completion() {
-    os2_APIRET rc;
+void os2_wait_for_vm_completion(bool join_odin_thread) {
+    os2_native::APIRET rc;
     do {
-        rc = DosWaitEventSem(vm_completion, os2_SEM_INDEFINITE_WAIT);
-    } while (rc == os2_ERROR_INTERRUPT);
-    guarantee(rc == os2_NO_ERROR, "Could not wait for VM thread completion");
+        rc = OS2_DOS_CALL(os2_native::DosWaitEventSem(vm_completion, os2_native::indefinite_wait));
+    } while (rc == ERROR_INTERRUPT);
+    guarantee(rc == NO_ERROR, "Could not wait for VM thread completion");
     OrderAccess::acquire();
+    if (!join_odin_thread) return;
 
     // Odin can signal its handle before delivering DLL_THREAD_DETACH.
     // Keep the OSThread and its original handle until OS/2 has joined the worker.
-    os2_TID tid = completing_vm_thread;
+    os2_native::TID tid = completing_vm_thread;
     do {
-        rc = DosWaitThread(&tid, DCWW_WAIT);
-    } while (rc == os2_ERROR_INTERRUPT);
-    // The only case with an invalid TID here is a worker that already exited
-    // after publishing its own TID above.
-    guarantee(rc == os2_NO_ERROR || rc == os2_ERROR_INVALID_THREADID,
+        rc = OS2_DOS_CALL(os2_native::DosWaitThread(&tid, DCWW_WAIT));
+    } while (rc == ERROR_INTERRUPT);
+    // The only case with an invalid os2_native::TID here is a worker that already exited
+    // after publishing its own os2_native::TID above.
+    guarantee(rc == NO_ERROR || rc == ERROR_INVALID_THREADID,
               "Could not join the VM thread");
 }
 
 void os2_close_vm_completion() {
-    guarantee(DosCloseEventSem(vm_completion) == os2_NO_ERROR,
+    guarantee(OS2_DOS_CALL(os2_native::DosCloseEventSem(vm_completion)) == NO_ERROR,
               "Could not close VM thread completion event");
     vm_completion = 0;
 }
@@ -243,11 +361,11 @@ void os2_close_vm_completion() {
 
 bool os::dll_address_to_library_name(address addr, char* buf,
                                      int buflen, int* offset) {
-    os2_HMODULE hmod;
-    os2_ULONG obj, offs;
-    os2_APIRET arc = DosQueryModFromEIP(&hmod, &obj, buflen, buf, &offs,
-                                        (ULONG)addr);
-    if (arc == os2_NO_ERROR) {
+    os2_native::HMODULE hmod;
+    os2_native::ULONG obj, offs;
+    os2_native::APIRET arc = OS2_DOS_CALL(os2_native::DosQueryModFromEIP(&hmod, &obj, buflen, buf, &offs,
+                                        (os2_native::ULONG)addr));
+    if (arc == NO_ERROR) {
     // buf already contains path name
     if (offset) {
           // as the offset is relative to the object (and there is no separate
@@ -264,51 +382,51 @@ bool os::dll_address_to_library_name(address addr, char* buf,
     }
 }
 
-static os2_HMODULE jvmHmod = os2_NULLHANDLE;
+static os2_native::HMODULE jvmHmod = 0;
 
 // check if addr is inside jvm.dll
 bool os::address_is_in_vm(address addr) {
-    os2_HMODULE hmod;
-    char buf[os2_CCHMAXPATH];
-    os2_ULONG obj, offs;
-    os2_APIRET arc;
-    if (jvmHmod == os2_NULLHANDLE) {
-        arc = DosQueryModFromEIP(&jvmHmod, &obj, sizeof(buf), buf, &offs,
-                                 (ULONG)&os::address_is_in_vm);
-        if (arc != os2_NO_ERROR) {
+    os2_native::HMODULE hmod;
+    char buf[CCHMAXPATH];
+    os2_native::ULONG obj, offs;
+    os2_native::APIRET arc;
+    if (jvmHmod == 0) {
+        arc = OS2_DOS_CALL(os2_native::DosQueryModFromEIP(&jvmHmod, &obj, sizeof(buf), buf, &offs,
+                                 (os2_native::ULONG)&os::address_is_in_vm));
+        if (arc != NO_ERROR) {
             assert(false, "Can't find jvm module.");
             return false;
         }
     }
 
-    arc = DosQueryModFromEIP(&hmod, &obj, sizeof(buf), buf, &offs, (ULONG)addr);
-    if (arc != os2_NO_ERROR)
+    arc = OS2_DOS_CALL(os2_native::DosQueryModFromEIP(&hmod, &obj, sizeof(buf), buf, &offs, (os2_native::ULONG)addr));
+    if (arc != NO_ERROR)
         return false;
     return hmod == jvmHmod;
 }
 
-static void find_and_print_module_info(os2_QSPTRREC *pPtrRec, USHORT hmte,
+static void find_and_print_module_info(os2_native::QSPTRREC *pPtrRec, os2_native::USHORT hmte,
                                        outputStream *st) {
-    os2_QSLREC *pLibRec = pPtrRec->pLibRec;
+    os2_native::QSLREC *pLibRec = pPtrRec->pLibRec;
     while (pLibRec) {
         // It happens that for some modules ctObj is > 0 but pbjInfo is
         // NULL. This seems to be an OS/2 FP13 bug. Here is the solution I
         // found in the Odin32 sources (kernel32/winimagepe2lx.cpp):
         if (pLibRec->ctObj > 0 && pLibRec->pObjInfo == NULL) {
-            pLibRec->pObjInfo = (os2_QSLOBJREC *)
+            pLibRec->pObjInfo = (os2_native::QSLOBJREC *)
                 ((char*) pLibRec
-                 + ((sizeof(os2_QSLREC)                         /* size of the lib record */
-                     + pLibRec->ctImpMod * sizeof(os2_USHORT)   /* size of the array of imported modules */
+                 + ((sizeof(os2_native::QSLREC)                         /* size of the lib record */
+                     + pLibRec->ctImpMod * sizeof(os2_native::USHORT)   /* size of the array of imported modules */
                      + strlen((char*)pLibRec->pName) + 1        /* size of the filename */
                      + 3) & ~3));                               /* the size is align on 4 bytes boundrary */
-            pLibRec->pNextRec = (os2_PVOID *)((char *)pLibRec->pObjInfo
-                                              + sizeof(os2_QSLOBJREC) * pLibRec->ctObj);
+            pLibRec->pNextRec = (os2_native::PVOID *)((char *)pLibRec->pObjInfo
+                                              + sizeof(os2_native::QSLOBJREC) * pLibRec->ctObj);
         }
         if (pLibRec->hmte == hmte) {
             // mark as already walked
-            pLibRec->hmte = os2_NULLHANDLE;
+            pLibRec->hmte = 0;
             st->print("  %s\n", pLibRec->pName);
-            for (ULONG i = 0; i < pLibRec->ctObj; ++i) {
+            for (os2_native::ULONG i = 0; i < pLibRec->ctObj; ++i) {
                 if (pLibRec->pObjInfo[i].oaddr)
                     st->print("    " PTR_FORMAT " - " PTR_FORMAT "\n",
                               pLibRec->pObjInfo[i].oaddr,
@@ -316,33 +434,33 @@ static void find_and_print_module_info(os2_QSPTRREC *pPtrRec, USHORT hmte,
                               pLibRec->pObjInfo[i].osize);
             }
             // Print imported modules of this module
-            USHORT *pImpMods = (USHORT *)(((ULONG) pLibRec) + sizeof(*pLibRec));
-            for (ULONG i = 0; i < pLibRec->ctImpMod; ++i) {
+            os2_native::USHORT *pImpMods = (os2_native::USHORT *)(((os2_native::ULONG) pLibRec) + sizeof(*pLibRec));
+            for (os2_native::ULONG i = 0; i < pLibRec->ctImpMod; ++i) {
                 find_and_print_module_info(pPtrRec, pImpMods[i], st);
             }
         }
-        pLibRec = (os2_QSLREC *)pLibRec->pNextRec;
+        pLibRec = (os2_native::QSLREC *)pLibRec->pNextRec;
     }
 }
 
 void os::print_dll_info(outputStream *st) {
     int pid = os::current_process_id();
     char *buf = (char *)malloc(64 * 1024);
-    os2_APIRET arc = DosQuerySysState(os2_QS_PROCESS | os2_QS_MTE, os2_QS_MTE,
-                                      pid, 0, buf, 64 * 1024);
-    if (arc != os2_NO_ERROR) {
+    os2_native::APIRET arc = OS2_DOS_CALL(os2_native::DosQuerySysState(QS_PROCESS | QS_MTE, QS_MTE,
+                                      pid, 0, buf, 64 * 1024));
+    if (arc != NO_ERROR) {
         assert(false, "DosQuerySysState() failed.");
         return;
     }
 
     st->print_cr("Dynamic libraries:");
 
-    os2_QSPTRREC *pPtrRec = (os2_QSPTRREC *)buf;
-    os2_QSPREC *pProcRec = pPtrRec->pProcRec;
+    os2_native::QSPTRREC *pPtrRec = (os2_native::QSPTRREC *)buf;
+    os2_native::QSPREC *pProcRec = pPtrRec->pProcRec;
     find_and_print_module_info(pPtrRec, pProcRec->hMte, st);
     if (pProcRec->pLibRec) {
-        for (USHORT i = 0; i < pProcRec->cLib; ++i) {
-            USHORT hmte = pProcRec->pLibRec[i];
+        for (os2_native::USHORT i = 0; i < pProcRec->cLib; ++i) {
+            os2_native::USHORT hmte = pProcRec->pLibRec[i];
             find_and_print_module_info(pPtrRec, hmte, st);
         }
     }
@@ -374,7 +492,7 @@ julong os::allocatable_physical_memory(julong size) {
     //    CONFIG.SYS.
     // 3. The real maximum memory block available to Java is somewhat smaller
     //    than the theoretical maximum and it gets decreased each time the
-    //    process allocates memory with DosAllocMem().
+    //    process allocates memory with os2_native::DosAllocMem().
     //
     // A typical situation when Java fails in -server mode is when the
     // theoretical maximum is 1024M (or lower) and the amount of physical RAM
@@ -385,25 +503,25 @@ julong os::allocatable_physical_memory(julong size) {
     // We solve this problem by limiting the requested size to the real maximum
     // memory block size (minus some threshold, see below).
 
-    static os2_ULONG maxMemBlock = 0;
+    static os2_native::ULONG maxMemBlock = 0;
     if (maxMemBlock == 0) {
-        os2_ULONG pageSize;
-        os2_ULONG flags = os2_OBJ_ANY;
-        os2_APIRET arc;
-        arc = DosQuerySysInfo(os2_QSV_PAGE_SIZE, os2_QSV_PAGE_SIZE,
-                              (os2_PVOID)&pageSize, sizeof(os2_ULONG));
-        if (arc != os2_NO_ERROR)
+        os2_native::ULONG pageSize;
+        os2_native::ULONG flags = OBJ_ANY;
+        os2_native::APIRET arc;
+        arc = OS2_DOS_CALL(os2_native::DosQuerySysInfo(QSV_PAGE_SIZE, QSV_PAGE_SIZE,
+                              (os2_native::PVOID)&pageSize, sizeof(os2_native::ULONG)));
+        if (arc != NO_ERROR)
             return size;
         // get maximum high memory block size
-        arc = DosQuerySysInfo(os2_QSV_MAXHPRMEM, os2_QSV_MAXHPRMEM,
-                              (os2_PVOID)&maxMemBlock, sizeof(os2_ULONG));
-        if (arc == os2_ERROR_INVALID_PARAMETER) {
+        arc = OS2_DOS_CALL(os2_native::DosQuerySysInfo(QSV_MAXHPRMEM, QSV_MAXHPRMEM,
+                              (os2_native::PVOID)&maxMemBlock, sizeof(os2_native::ULONG)));
+        if (arc == ERROR_INVALID_PARAMETER) {
             // high memory is not supported, get maximum low memory block size
-            flags &= ~os2_OBJ_ANY;
-            arc = DosQuerySysInfo(os2_QSV_MAXPRMEM, os2_QSV_MAXPRMEM,
-                                  (os2_PVOID)&maxMemBlock, sizeof(os2_ULONG));
+            flags &= ~OBJ_ANY;
+            arc = OS2_DOS_CALL(os2_native::DosQuerySysInfo(QSV_MAXPRMEM, QSV_MAXPRMEM,
+                                  (os2_native::PVOID)&maxMemBlock, sizeof(os2_native::ULONG)));
         }
-        if (arc != os2_NO_ERROR)
+        if (arc != NO_ERROR)
             return size;
         // maxMemBlock is the maximum memory block available right now. It will
         // decrease by the time when the actual heap allocation takes place. We
@@ -415,7 +533,7 @@ julong os::allocatable_physical_memory(julong size) {
         // due to "Could not reserve enough space for object heap" error. But
         // even if it fails in some specific configuration, it's always possible
         // to specify the upper limit manually with -Xmx.
-        os2_ULONG threshold = maxMemBlock * 3 / 10;
+        os2_native::ULONG threshold = maxMemBlock * 3 / 10;
         threshold = ((threshold + pageSize - 1) / pageSize) * pageSize;
         maxMemBlock -= threshold;
     }
@@ -432,11 +550,11 @@ const char *getLibPath()
     if (libPath)
         return libPath;
 
-    os2_APIRET arc;
-    os2_ULONG drive;
-    arc = DosQuerySysInfo(os2_QSV_BOOT_DRIVE, os2_QSV_BOOT_DRIVE,
-                          &drive, sizeof(drive));
-    if (arc != os2_NO_ERROR)
+    os2_native::APIRET arc;
+    os2_native::ULONG drive;
+    arc = OS2_DOS_CALL(os2_native::DosQuerySysInfo(QSV_BOOT_DRIVE, QSV_BOOT_DRIVE,
+                          &drive, sizeof(drive)));
+    if (arc != NO_ERROR)
         return NULL;
 
     char configSys[] = "?:\\CONFIG.SYS";

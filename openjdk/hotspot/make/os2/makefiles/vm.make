@@ -82,20 +82,14 @@ CPP_FLAGS += -D_JNI_IMPLEMENTATION_
 ifeq ($(Variant), kernel)
 AGCT_EXPORT=
 else
-AGCT_EXPORT=_AsyncGetCallTrace \n  AsyncGetCallTrace = _AsyncGetCallTrace \n
+AGCT_EXPORT='  _AsyncGetCallTrace' '  AsyncGetCallTrace = _AsyncGetCallTrace'
 endif
 
 Def_File = vm.def
 $(Def_File): $(MAKEFILE)
-	@echo -e 'LIBRARY jvm INITINSTANCE TERMINSTANCE \n \
-EXPORTS \n \
-  _jio_snprintf \n \
-  _jio_printf \n \
-  _jio_fprintf \n \
-  _jio_vfprintf \n \
-  _jio_vsnprintf \n \
-  $(AGCT_EXPORT) \
-' > $(Def_File)
+	@printf '%s\n' 'LIBRARY jvm INITINSTANCE TERMINSTANCE' 'EXPORTS' \
+	  '  _jio_snprintf' '  _jio_printf' '  _jio_fprintf' \
+	  '  _jio_vfprintf' '  _jio_vsnprintf' $(AGCT_EXPORT) > $(Def_File)
 
 LINK_FLAGS += -Zdll
 
@@ -158,6 +152,23 @@ VPATH += $(Src_Dirs_V:%=%;)
 # Special case files not using precompiled header files.
 
 c1_RInfo_$(Platform_arch).obj: $(WorkSpace)/src/cpu/$(Platform_arch)/vm/c1_RInfo_$(Platform_arch).cpp
+ifneq ($(filter 1,$(OS2_NATIVE_LX_INIT) $(OS2_NATIVE_CORE)),)
+ifneq ($(Variant),core)
+$(error OS2_NATIVE_LX_INIT and OS2_NATIVE_CORE require Variant=core)
+endif
+os_os2_init.obj: CPP_FLAGS += -DOS2_NATIVE_LX_INIT
+endif
+ifeq ($(OS2_NATIVE_CORE),1)
+CPP_FLAGS += -DOS2_NATIVE_CORE
+endif
+ifeq ($(Variant),core)
+OS2_CORE_PROFILE := $(if $(filter 1,$(OS2_NATIVE_CORE)),native-core,$(if $(filter 1,$(OS2_NATIVE_LX_INIT)),native-init,compatibility))
+OS2_CORE_PROFILE_STAMP := os2-core-profile-$(OS2_CORE_PROFILE).stamp
+$(OS2_CORE_PROFILE_STAMP):
+	rm -f os2-core-profile-*.stamp
+	touch $@
+os_os2_init.obj: $(OS2_CORE_PROFILE_STAMP)
+endif
 os_windows.obj: $(WorkSpace)/src/os/windows/vm/os_windows.cpp
 os_windows_$(Platform_arch).obj: $(WorkSpace)/src/os_cpu/windows_$(Platform_arch)/vm/os_windows_$(Platform_arch).cpp
 osThread_windows.obj: $(WorkSpace)/src/os/windows/vm/osThread_windows.cpp
@@ -168,10 +179,10 @@ bytecodeInterpreter.obj: $(WorkSpace)/src/share/vm/interpreter/bytecodeInterpret
 bytecodeInterpreterWithChecks.obj: ../generated/jvmtifiles/bytecodeInterpreterWithChecks.cpp
 
 # Default rules for the Virtual Machine
-%.obj: %.cpp
+%.obj: %.cpp $(OS2_CORE_PROFILE_STAMP)
 	$(CXX) $(CXX_FLAGS) -c $< -o $@
 
-%.obj: %.s
+%.obj: %.s $(OS2_CORE_PROFILE_STAMP)
 	$(CXX) $(CPP_FLAGS) -c $< -o $@
 
 default::

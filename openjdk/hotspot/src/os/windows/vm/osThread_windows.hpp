@@ -36,6 +36,8 @@ typedef void* HANDLE;
 #if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
   unsigned long _native_interrupt_event;
   unsigned long _interrupt_mutex;
+  void* _native_thread_start;
+  volatile jint _native_thread_priority;
 #endif
 
  public:
@@ -53,6 +55,9 @@ typedef void* HANDLE;
   }
   unsigned long native_interrupt_event() const { return _native_interrupt_event; }
   unsigned long interrupt_mutex() const { return _interrupt_mutex; }
+  void* native_thread_start() const { return _native_thread_start; }
+  void set_native_thread_start(void* start) { _native_thread_start = start; }
+  volatile jint* native_thread_priority_addr() { return &_native_thread_priority; }
 #endif
 
   unsigned long thread_id() const                  { return _thread_id; }

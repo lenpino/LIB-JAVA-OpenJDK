@@ -28,7 +28,7 @@
 
 #include "memory/allocation.hpp"
 
-#ifdef TARGET_OS_FAMILY_windows
+#if defined(TARGET_OS_FAMILY_windows) && !defined(OS2_NATIVE_CORE)
 #include <windows.h>
 #include <imagehlp.h>
 
@@ -50,7 +50,7 @@ typedef BOOL  (WINAPI *pfn_SymInitialize)(HANDLE, PCTSTR, BOOL);
 typedef BOOL  (WINAPI *pfn_SymGetSymFromAddrXX)(HANDLE, DWORDXX, PDWORDXX, PIMAGEHLP_SYMBOLXX);
 typedef DWORD (WINAPI *pfn_UndecorateSymbolName)(const char*, char*, DWORD, DWORD);
 
-#else
+#elif !defined(TARGET_OS_FAMILY_windows)
 
 class ElfFile;
 
@@ -101,12 +101,12 @@ class Decoder: public StackObj {
   static decoder_status     _decoder_status;
   static bool               _initialized;
 
-#ifdef TARGET_OS_FAMILY_windows
+#if defined(TARGET_OS_FAMILY_windows) && !defined(OS2_NATIVE_CORE)
   static HMODULE                   _dbghelp_handle;
   static bool                      _can_decode_in_vm;
   static pfn_SymGetSymFromAddrXX   _pfnSymGetSymFromAddrXX;
   static pfn_UndecorateSymbolName  _pfnUndecorateSymbolName;
-#else
+#elif !defined(TARGET_OS_FAMILY_windows)
   static ElfFile*                  _opened_elf_files;
 #endif // TARGET_OS_FAMILY_windows
 };

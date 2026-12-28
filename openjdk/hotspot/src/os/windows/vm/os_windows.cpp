@@ -29,16 +29,39 @@
 
 #ifdef __WIN32OS2__
 #if !defined(COMPILER1) && !defined(COMPILER2)
+#define INCL_DOSDATETIME
+#define INCL_DOSERRORS
+#define INCL_DOSEXCEPTIONS
+#define INCL_DOSMEMMGR
+#define INCL_DOSMISC
+#define INCL_DOSMODULEMGR
+#define INCL_DOSNLS
+#define INCL_DOSSEMAPHORES
 #define INCL_DOSPROCESS
 #define INCL_DOSPROFILE
 #endif
+#ifdef OS2_NATIVE_CORE
+#include "os2_core_api.hpp"
+#else
 #include <os2wrap2.h>
+#endif
 #if !defined(COMPILER1) && !defined(COMPILER2)
-#include <os2sel.h>
+#include "os2_fs.hpp"
+#undef DosAcknowledgeSignalException
+#undef DosExecPgm
+#undef DosGetDateTime
+#undef DosGetInfoBlocks
+#undef DosQueryMem
+#undef DosQueryModuleName
+#undef DosQueryDBCSEnv
+#undef DosQuerySysInfo
+#undef DosSetExceptionHandler
+#undef DosUnsetExceptionHandler
+#undef DosSetMem
+#undef DosSetPriority
 #undef DosTmrQueryFreq
 #undef DosTmrQueryTime
 #include "os2_delay.hpp"
-#include "os2_thread_events.hpp"
 #endif
 #endif
 
@@ -68,6 +91,7 @@
 #include "runtime/mutexLocker.hpp"
 #include "runtime/objectMonitor.hpp"
 #include "runtime/osThread.hpp"
+#include "runtime/park.hpp"
 #include "runtime/perfMemory.hpp"
 #include "runtime/sharedRuntime.hpp"
 #include "runtime/statSampler.hpp"
@@ -84,6 +108,7 @@
 #include "utilities/vmError.hpp"
 #if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
 # include "os2_virtual_memory.hpp"
+# include "os2_thread_events.hpp"
 #endif
 #ifdef TARGET_ARCH_x86
 # include "assembler_x86.inline.hpp"
@@ -101,12 +126,22 @@
 #endif
 
 
+#ifndef OS2_NATIVE_CORE
 #include <windows.h>
+#endif
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <sys/timeb.h>
+#ifdef OS2_NATIVE_CORE
+#include <sys/times.h>
+#include <unistd.h>
+#endif
+#ifndef OS2_NATIVE_CORE
 #include <objidl.h>
+#endif
+#ifndef OS2_NATIVE_CORE
 #include <shlobj.h>
+#endif
 
 #include <malloc.h>
 #include <signal.h>
@@ -115,19 +150,34 @@
 #include <fcntl.h>
 #include <io.h>
 #include <process.h>              // For _beginthreadex(), _endthreadex()
+#include <stdlib.h>
+#ifndef OS2_NATIVE_CORE
 #include <imagehlp.h>             // For os::dll_address_to_function_name
+#endif
 
 /* for enumerating dll libraries */
+#ifndef OS2_NATIVE_CORE
 #include <tlhelp32.h>
+#endif
+#ifndef OS2_NATIVE_CORE
 #include <vdmdbg.h>
+#endif
 
 #ifdef __EMX__
 
 #ifdef __WIN32OS2__
+#ifndef OS2_NATIVE_CORE
 #include <mmsystem.h>
+#endif
+#ifndef OS2_NATIVE_CORE
 #include <wincon.h>
+#endif
+#ifndef OS2_NATIVE_CORE
 #include <basetsd.h>
+#endif
+#ifndef OS2_NATIVE_CORE
 #include <winsock.h>
+#endif
 #define _M_IX86
 #endif
 
@@ -137,6 +187,10 @@
 
 #endif /* EMX */
 
+#ifdef OS2_NATIVE_CORE
+static const size_t MAX_PATH = JVM_MAXPATHLEN;
+#endif
+
 // for timer info max values which include all bits
 #define ALL_64_BITS CONST64(0xFFFFFFFFFFFFFFFF)
 
@@ -145,6 +199,7 @@
 #define IMAGE_FILE_PTR_TO_SIGNATURE 0x3c
 #define IMAGE_FILE_SIGNATURE_LENGTH 4
 
+#ifndef OS2_NATIVE_CORE
 static HANDLE main_process;
 static HANDLE main_thread;
 static int    main_thread_id;
@@ -153,6 +208,8 @@ static FILETIME process_creation_time;
 static FILETIME process_exit_time;
 static FILETIME process_user_time;
 static FILETIME process_kernel_time;
+
+#endif
 
 #ifdef _WIN64
 PVOID  topLevelVectoredExceptionHandler = NULL;
@@ -175,6 +232,7 @@ HINSTANCE vm_lib_handle;
 #endif
 static int getLastErrorString(char *buf, size_t len);
 
+#ifndef OS2_NATIVE_CORE
 #ifdef __WIN32OS2__
 extern "C"
 #endif
@@ -184,12 +242,16 @@ BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID reserved) {
 #ifndef __WIN32OS2__
       vm_lib_handle = hinst;
 #endif
+#ifndef OS2_NATIVE_CORE
       if(ForceTimeHighResolution)
         timeBeginPeriod(1L);
+#endif
       break;
     case DLL_PROCESS_DETACH:
+#ifndef OS2_NATIVE_CORE
       if(ForceTimeHighResolution)
         timeEndPeriod(1L);
+#endif
 #ifdef _WIN64
       if (topLevelVectoredExceptionHandler != NULL) {
         RemoveVectoredExceptionHandler(topLevelVectoredExceptionHandler);
@@ -211,11 +273,24 @@ static inline double fileTimeAsDouble(FILETIME* time) {
   return result;
 }
 
+#endif
+
 // Implementation of os
 
 bool os::getenv(const char* name, char* buffer, int len) {
+#ifdef OS2_NATIVE_CORE
+  if (len <= 0) return false;
+  const char* value = ::getenv(name);
+  if (value == NULL || *value == '\0' || strlen(value) >= (size_t)len) {
+    buffer[0] = '\0';
+    return false;
+  }
+  strcpy(buffer, value);
+  return true;
+#else
  int result = GetEnvironmentVariable(name, buffer, len);
  return result > 0 && result < len;
+#endif
 }
 
 
@@ -232,6 +307,7 @@ void os::run_periodic_checks() {
   return;
 }
 
+#ifndef OS2_NATIVE_CORE
 #ifndef _WIN64
 // previous UnhandledExceptionFilter, if there is one
 static LPTOP_LEVEL_EXCEPTION_FILTER prev_uef_handler = NULL;
@@ -239,8 +315,48 @@ static LPTOP_LEVEL_EXCEPTION_FILTER prev_uef_handler = NULL;
 LONG WINAPI Handle_FLT_Exception(struct _EXCEPTION_POINTERS* exceptionInfo);
 #endif
 
+#endif
+
 #ifdef __WIN32OS2__
 const char *getLibPath(); // defined in os_os2.cpp
+#endif
+
+#ifdef OS2_NATIVE_CORE
+static void os2_init_library_paths() {
+  char executable[MAX_PATH];
+  os2_PPIB pib = NULL;
+  const unsigned short saved_fs = os2_enter_native_fs();
+  os2_APIRET rc = DosGetInfoBlocks(NULL, &pib);
+  if (rc == os2_NO_ERROR && pib != NULL) {
+    rc = DosQueryModuleName(pib->pib_hmte, sizeof(executable), executable);
+  }
+  os2_restore_fs(saved_fs);
+  char* separator = rc == os2_NO_ERROR && pib != NULL
+      ? strrchr(executable, '\\') : NULL;
+  if (separator == NULL) {
+    executable[0] = '\0';
+  } else {
+    *separator = '\0';
+  }
+
+  const char* libpath = getLibPath();
+  const bool have_libpath = libpath != NULL && *libpath != '\0';
+  const bool have_exedir = executable[0] != '\0';
+  const size_t size = strlen(executable) + sizeof(";.;") +
+                      (have_libpath ? strlen(libpath) : 0);
+  char* path = NEW_C_HEAP_ARRAY(char, size);
+  jio_snprintf(path, size, "%s%s.%s%s", executable, have_exedir ? ";" : "",
+               have_libpath ? ";" : "", have_libpath ? libpath : "");
+  Arguments::set_library_path(path);
+  FREE_C_HEAP_ARRAY(char, path);
+
+  const char ext_dir[] = "\\lib\\ext";
+  const size_t ext_size = strlen(Arguments::get_java_home()) + sizeof(ext_dir);
+  path = NEW_C_HEAP_ARRAY(char, ext_size);
+  jio_snprintf(path, ext_size, "%s%s", Arguments::get_java_home(), ext_dir);
+  Arguments::set_ext_dirs(path);
+  FREE_C_HEAP_ARRAY(char, path);
+}
 #endif
 
 void os::init_system_properties_values() {
@@ -288,6 +404,9 @@ void os::init_system_properties_values() {
           return;
   }
 
+#ifdef OS2_NATIVE_CORE
+  os2_init_library_paths();
+#else
   /* library_path */
   #define EXT_DIR "\\lib\\ext"
   #define BIN_DIR "\\bin"
@@ -358,6 +477,7 @@ void os::init_system_properties_values() {
   #undef EXT_DIR
   #undef BIN_DIR
   #undef PACKAGE_DIR
+#endif
 
   /* Default endorsed standards directory. */
   {
@@ -369,7 +489,7 @@ void os::init_system_properties_values() {
     #undef ENDORSED_DIR
   }
 
-#ifndef _WIN64
+#if !defined(_WIN64) && !defined(OS2_NATIVE_CORE)
   // set our UnhandledExceptionFilter and save any previous one
   prev_uef_handler = SetUnhandledExceptionFilter(Handle_FLT_Exception);
 #endif
@@ -379,7 +499,11 @@ void os::init_system_properties_values() {
 }
 
 void os::breakpoint() {
+#ifdef OS2_NATIVE_CORE
+  __asm__ volatile ("int3");
+#else
   DebugBreak();
+#endif
 }
 
 // Invoked from the BREAKPOINT Macro
@@ -403,7 +527,16 @@ address os::current_stack_pointer() {
 //   starting address.  This function must be called
 //   while running on the stack of the thread being queried.
 
+#ifdef OS2_NATIVE_CORE
+static os2_PTIB os2_current_tib();
+#endif
+
 address os::current_stack_base() {
+#ifdef OS2_NATIVE_CORE
+  os2_PTIB tib = os2_current_tib();
+  guarantee(tib != NULL, "Could not query the current OS/2 stack");
+  return (address)tib->tib_pstacklimit;
+#else
   MEMORY_BASIC_INFORMATION minfo;
   address stack_bottom;
   size_t stack_size;
@@ -428,14 +561,22 @@ address os::current_stack_base() {
   stack_size = stack_size / 2;
 #endif
   return stack_bottom + stack_size;
+#endif
 }
 
 size_t os::current_stack_size() {
+#ifdef OS2_NATIVE_CORE
+  os2_PTIB tib = os2_current_tib();
+  guarantee(tib != NULL && (address)tib->tib_pstack < (address)tib->tib_pstacklimit,
+            "Invalid OS/2 stack bounds");
+  return (address)tib->tib_pstacklimit - (address)tib->tib_pstack;
+#else
   size_t sz;
   MEMORY_BASIC_INFORMATION minfo;
   VirtualQuery(&minfo, &minfo, sizeof(minfo));
   sz = (size_t)os::current_stack_base() - (size_t)minfo.AllocationBase;
   return sz;
+#endif
 }
 
 struct tm* os::localtime_pd(const time_t* clock, struct tm* res) {
@@ -447,7 +588,537 @@ struct tm* os::localtime_pd(const time_t* clock, struct tm* res) {
   return NULL;
 }
 
+#ifndef OS2_NATIVE_CORE
 LONG WINAPI topLevelExceptionFilter(struct _EXCEPTION_POINTERS* exceptionInfo);
+
+#endif
+
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+static int os2_guard_thread_slot = -1;
+static char os2_vm_creator_marker;
+static char os2_vm_creator_guarded;
+// Installed dispatchers may post until process exit.
+static os2_HEV sig_event;
+
+static bool os2_native_thread(const OSThread* thread) {
+  return thread->thread_handle() == NULL;
+}
+
+static JavaThread* os2_guard_thread() {
+  void* scope = os::thread_local_storage_at(os2_guard_thread_slot);
+  if (scope == NULL || scope == &os2_vm_creator_marker ||
+      scope == &os2_vm_creator_guarded) return NULL;
+  Thread* thread = ThreadLocalStorage::get_thread_slow();
+  return thread != NULL && thread->is_Java_thread() ? (JavaThread*)thread : NULL;
+}
+
+static os2_APIRET os2_set_stack_pages(char* addr, size_t bytes, os2_ULONG flags) {
+  const unsigned short saved_fs = os2_enter_native_fs();
+  const os2_APIRET rc = DosSetMem(addr, bytes, flags);
+  os2_restore_fs(saved_fs);
+  return rc;
+}
+
+static bool os2_protect_stack_guard(char* addr, size_t bytes, bool guard) {
+  const os2_ULONG flags = os2_PAG_READ | os2_PAG_WRITE |
+                         (guard ? os2_PAG_GUARD : 0);
+  return os2_set_stack_pages(addr, bytes, flags) == os2_NO_ERROR;
+}
+
+static bool os2_stack_pages_match(char* base, char* start, char* end,
+                                  bool committed, bool guarded) {
+  const os2_ULONG access = os2_PAG_READ | os2_PAG_WRITE;
+  const os2_ULONG page_size = os::vm_page_size();
+  const unsigned short saved_fs = os2_enter_native_fs();
+  bool matches = true;
+  while (start < end) {
+    os2_ULONG length = end - start;
+    os2_ULONG flags = 0;
+    if (DosQueryMem(start, &length, &flags) != os2_NO_ERROR ||
+        length == 0 || length > (size_t)(end - start) || length % page_size != 0 ||
+        (flags & (os2_PAG_FREE | os2_PAG_SHARED)) != 0 ||
+        ((flags & os2_PAG_BASE) != 0) != (start == base) ||
+        ((flags & os2_PAG_COMMIT) != 0) != committed ||
+        ((flags & os2_PAG_GUARD) != 0) != guarded ||
+        (committed && (flags & (access | os2_PAG_EXECUTE)) != access)) {
+      matches = false;
+      break;
+    }
+    start += length;
+  }
+  os2_restore_fs(saved_fs);
+  return matches;
+}
+
+static bool os2_jni_stack_boundary_matches(char* base, char* end, bool decommit) {
+  const size_t page_size = os::vm_page_size();
+  char* sp = (char*)align_size_down((size_t)os::current_stack_pointer(), page_size);
+  if (end >= sp) return false;
+  // A reserved separator keeps the JVM range below the system's growth
+  // guard. Otherwise require an uninterrupted committed stack up to SP.
+  return os2_stack_pages_match(base, end, decommit ? end + page_size : sp + page_size,
+                               !decommit, false);
+}
+
+enum JniStackRestore {
+  jni_restore_reserved = 1,
+  jni_restore_committed,
+  jni_restore_above_guard
+};
+
+bool os::win32::create_jni_stack_guards(char* base, size_t bytes, unsigned long& restore) {
+  const bool vm_creator =
+      os::thread_local_storage_at(os2_guard_thread_slot) == &os2_vm_creator_marker;
+  const os2_ULONG access = os2_PAG_READ | os2_PAG_WRITE;
+  const size_t page_size = os::vm_page_size();
+  JavaThread* thread = JavaThread::current();
+  char* start = base;
+  char* end = start + bytes;
+  const bool reserved = os2_stack_pages_match(base, start, end, false, false);
+  const bool leading_guard = !reserved &&
+      os2_stack_pages_match(base, base, base + page_size, true, true);
+  if (leading_guard) {
+    // A committed DOS stack can have a system guard at the reservation base.
+    // Exclude it from the stack range HotSpot may protect or unprotect.
+    start += page_size;
+    end += page_size;
+  }
+  if (end >= (char*)thread->stack_base() ||
+      (!reserved && !os2_stack_pages_match(base, start, end, true, false)) ||
+      !os2_jni_stack_boundary_matches(base, end, reserved)) {
+    // Preserve startup and DestroyJavaVM on a primordial stack whose
+    // layout cannot be owned by the native path.
+    if (vm_creator) return true;
+    warning("Cannot establish ownership of JNI stack guard range " PTR_FORMAT, base);
+    return false;
+  }
+
+  // DosSetMem changes the entire range on success. CP1 guarantees that
+  // a failed call leaves the page attributes unchanged.
+  const os2_APIRET rc = os2_set_stack_pages(start, bytes, access | os2_PAG_GUARD |
+                                           (reserved ? os2_PAG_COMMIT : 0));
+  if (rc != os2_NO_ERROR) {
+    warning("Cannot create JNI stack guards at " PTR_FORMAT " (DosSetMem rc=%lu)", base, rc);
+    return false;
+  }
+  if (leading_guard) {
+    thread->set_stack_size(thread->stack_size() - page_size);
+    restore = jni_restore_above_guard;
+  } else {
+    restore = reserved ? jni_restore_reserved : jni_restore_committed;
+  }
+  if (vm_creator) {
+    os::thread_local_storage_at_put(os2_guard_thread_slot, &os2_vm_creator_guarded);
+  }
+  return true;
+}
+
+bool os::win32::remove_jni_stack_guards(char* base, size_t bytes, unsigned long restore) {
+  JavaThread* thread = JavaThread::current();
+  char* yellow = base + thread->stack_red_zone_size();
+  char* end = base + bytes;
+  const bool decommit = restore == jni_restore_reserved;
+  char* reservation = base;
+  if (restore == jni_restore_above_guard) {
+    reservation -= os::vm_page_size();
+  }
+  if ((reservation != base && !os2_stack_pages_match(reservation, reservation, base, true, true)) ||
+      !os2_jni_stack_boundary_matches(reservation, end, decommit) ||
+      !os2_stack_pages_match(reservation, base, yellow, true, true) ||
+      !os2_stack_pages_match(reservation, yellow, end, true, thread->stack_yellow_zone_enabled())) {
+    warning("JNI stack guard range changed before detach at " PTR_FORMAT, base);
+    return false;
+  }
+  const os2_APIRET rc = os2_set_stack_pages(base, bytes,
+                                           decommit ? os2_PAG_DECOMMIT : os2_PAG_READ | os2_PAG_WRITE);
+  if (rc != os2_NO_ERROR) {
+    warning("Cannot restore JNI stack pages at " PTR_FORMAT " (DosSetMem rc=%lu)", base, rc);
+    return false;
+  }
+  if (!os2_stack_pages_match(reservation, base, end, !decommit, false)) {
+    warning("JNI stack pages did not return to their original state at " PTR_FORMAT, base);
+    return false;
+  }
+  if (os::thread_local_storage_at(os2_guard_thread_slot) == &os2_vm_creator_guarded) {
+    os::thread_local_storage_at_put(os2_guard_thread_slot, &os2_vm_creator_marker);
+  }
+  return true;
+}
+
+#ifdef OS2_NATIVE_CORE
+static void os2_report_fault(Thread* thread, os2_PEXCEPTIONREPORTRECORD report,
+                            os2_PCONTEXTRECORD context) {
+  VMError error(thread, report->ExceptionNum, (address)context->ctx_RegEip,
+                report, context);
+  error.report_and_die();
+  os::die();
+}
+#else
+static void os2_report_fault(Thread* thread, DWORD code,
+                               os2_PEXCEPTIONREPORTRECORD report,
+                               os2_PCONTEXTRECORD context) {
+  // VMError on this build expects Win32 records. Keep the native records
+  // intact and translate the diagnostic fields that HotSpot reads.
+  EXCEPTION_RECORD exception;
+  memset(&exception, 0, sizeof(exception));
+  exception.ExceptionCode = code;
+  exception.ExceptionAddress = report->ExceptionAddress;
+  exception.NumberParameters = MIN2((DWORD)report->cParameters,
+                                    (DWORD)EXCEPTION_MAXIMUM_PARAMETERS);
+  for (DWORD index = 0; index < exception.NumberParameters; ++index) {
+    exception.ExceptionInformation[index] = report->ExceptionInfo[index];
+  }
+
+  CONTEXT registers;
+  memset(&registers, 0, sizeof(registers));
+  registers.ContextFlags = CONTEXT_CONTROL;
+  registers.Ebp = context->ctx_RegEbp;
+  registers.Eip = context->ctx_RegEip;
+  registers.EFlags = context->ctx_EFlags;
+  registers.Esp = context->ctx_RegEsp;
+  registers.SegCs = context->ctx_SegCs;
+  registers.SegSs = context->ctx_SegSs;
+  if (context->ContextFlags & os2_CONTEXT_INTEGER) {
+    registers.ContextFlags |= CONTEXT_INTEGER;
+    registers.Eax = context->ctx_RegEax;
+    registers.Ebx = context->ctx_RegEbx;
+    registers.Ecx = context->ctx_RegEcx;
+    registers.Edx = context->ctx_RegEdx;
+    registers.Esi = context->ctx_RegEsi;
+    registers.Edi = context->ctx_RegEdi;
+  }
+  if (context->ContextFlags & os2_CONTEXT_SEGMENTS) {
+    registers.ContextFlags |= CONTEXT_SEGMENTS;
+    registers.SegDs = context->ctx_SegDs;
+    registers.SegEs = context->ctx_SegEs;
+    registers.SegFs = context->ctx_SegFs;
+    registers.SegGs = context->ctx_SegGs;
+  }
+
+  VMError error(thread, exception.ExceptionCode, (address)registers.Eip,
+                &exception, &registers);
+  error.report_and_die();
+  // The OS normally resumes guard faults. If reporting returns, terminate
+  // explicitly so a thread that exhausted the red zone cannot resume.
+  os::die();
+}
+#endif
+
+#ifdef OS2_NATIVE_CORE
+typedef os2_ULONG (_System *OS2ExceptionHandler)(
+    os2_PEXCEPTIONREPORTRECORD, os2_PEXCEPTIONREGISTRATIONRECORD,
+    os2_PCONTEXTRECORD, os2_PVOID);
+
+class OS2ProbeScope {
+  os2_EXCEPTIONREGISTRATIONRECORD _record;
+  bool _active;
+
+ public:
+  explicit OS2ProbeScope(OS2ExceptionHandler handler) {
+    _record.prev_structure = NULL;
+    _record.ExceptionHandler = handler;
+    const unsigned short saved_fs = os2_enter_native_fs();
+    _active = DosSetExceptionHandler(&_record) == os2_NO_ERROR;
+    os2_restore_fs(saved_fs);
+  }
+
+  ~OS2ProbeScope() {
+    if (_active) {
+      const unsigned short saved_fs = os2_enter_native_fs();
+      const os2_APIRET rc = DosUnsetExceptionHandler(&_record);
+      os2_restore_fs(saved_fs);
+      guarantee(rc == os2_NO_ERROR, "Could not unregister the OS/2 probe handler");
+    }
+  }
+
+  bool active() const { return _active; }
+};
+
+static bool os2_restore_x87(os2_PCONTEXTRECORD context) {
+  if ((context->ContextFlags & os2_CONTEXT_FLOATING_POINT) == 0) return false;
+  const jint standard = StubRoutines::fpu_cntrl_wrd_std();
+  const os2_ULONG control = standard != 0 ? standard : 0x027f;
+  // OS/2 saves the x87 control and status words in the first two slots.
+  if ((context->ctx_env[0] & 0xffff) == control) return false;
+  context->ctx_env[0] = (context->ctx_env[0] & 0xffff0000UL) | control;
+  context->ctx_env[1] &= 0xffffff00UL;
+  return true;
+}
+
+static os2_ULONG _System os2_bootstrap_exception(
+    os2_PEXCEPTIONREPORTRECORD report, os2_PEXCEPTIONREGISTRATIONRECORD,
+    os2_PCONTEXTRECORD context, os2_PVOID) {
+  if (InterceptOSException || context == NULL || report->fHandlerFlags != 0) {
+    return os2_XCPT_CONTINUE_SEARCH;
+  }
+  switch (report->ExceptionNum) {
+    case os2_XCPT_FLOAT_DENORMAL_OPERAND:
+    case os2_XCPT_FLOAT_DIVIDE_BY_ZERO:
+    case os2_XCPT_FLOAT_INEXACT_RESULT:
+    case os2_XCPT_FLOAT_INVALID_OPERATION:
+    case os2_XCPT_FLOAT_OVERFLOW:
+    case os2_XCPT_FLOAT_STACK_CHECK:
+    case os2_XCPT_FLOAT_UNDERFLOW:
+      if (os2_restore_x87(context)) return os2_XCPT_CONTINUE_EXECUTION;
+      break;
+  }
+  return os2_XCPT_CONTINUE_SEARCH;
+}
+
+extern "C" {
+  extern char os2_safe_fetch_load;
+  extern char os2_safe_fetch_resume;
+}
+
+static os2_ULONG _System os2_safe_fetch_exception(
+    os2_PEXCEPTIONREPORTRECORD report, os2_PEXCEPTIONREGISTRATIONRECORD,
+    os2_PCONTEXTRECORD context, os2_PVOID) {
+  if (context != NULL && report->fHandlerFlags == 0 &&
+      (context->ContextFlags & os2_CONTEXT_CONTROL) &&
+      (report->ExceptionNum == os2_XCPT_ACCESS_VIOLATION ||
+       report->ExceptionNum == os2_XCPT_GUARD_PAGE_VIOLATION) &&
+      context->ctx_RegEip == (os2_ULONG)&os2_safe_fetch_load) {
+    context->ctx_RegEip = (os2_ULONG)&os2_safe_fetch_resume;
+    return os2_XCPT_CONTINUE_EXECUTION;
+  }
+  return os2_XCPT_CONTINUE_SEARCH;
+}
+
+intptr_t __attribute__((noinline)) os2_safe_fetch_word(const void* addr, intptr_t fallback) {
+  OS2ProbeScope scope(os2_safe_fetch_exception);
+  if (!scope.active()) return fallback;
+  intptr_t value;
+  // The faulting load leaves EAX unchanged, so recovery returns the fallback.
+  __asm__ volatile (
+      "movl %2, %%eax\n"
+      ".globl _os2_safe_fetch_load\n"
+      "_os2_safe_fetch_load:\n"
+      "movl (%1), %%eax\n"
+      ".globl _os2_safe_fetch_resume\n"
+      "_os2_safe_fetch_resume:\n"
+      : "=&a"(value) : "r"(addr), "r"(fallback) : "memory");
+  return value;
+}
+
+static os2_ULONG os2_dispatch_fault(os2_PEXCEPTIONREPORTRECORD report,
+                                    os2_PCONTEXTRECORD context) {
+  Thread* thread = ThreadLocalStorage::get_thread_slow();
+  JavaThread* java = thread != NULL && thread->is_Java_thread() ? (JavaThread*)thread : NULL;
+  const bool in_java = java != NULL && java->thread_state() == _thread_in_Java;
+  const address pc = (address)context->ctx_RegEip;
+  address continuation = NULL;
+
+  switch (report->ExceptionNum) {
+    case os2_XCPT_ACCESS_VIOLATION:
+      if (in_java && report->cParameters >= 2) {
+        const address fault = (address)report->ExceptionInfo[1];
+        if (os::is_poll_address(fault) && CodeCache::find_blob(pc) != NULL) {
+          continuation = SharedRuntime::get_poll_stub(pc);
+        } else if (!MacroAssembler::needs_explicit_null_check((intptr_t)fault)) {
+          continuation = SharedRuntime::continuation_for_implicit_exception(
+              java, pc, SharedRuntime::IMPLICIT_NULL);
+        }
+      }
+      break;
+    case os2_XCPT_INTEGER_DIVIDE_BY_ZERO:
+      if (in_java) {
+        continuation = SharedRuntime::continuation_for_implicit_exception(
+            java, pc, SharedRuntime::IMPLICIT_DIVIDE_BY_ZERO);
+      }
+      break;
+    case os2_XCPT_INTEGER_OVERFLOW:
+      if (in_java && (context->ContextFlags & os2_CONTEXT_INTEGER) &&
+          context->ctx_RegEax == (os2_ULONG)min_jint &&
+          pc[0] == 0xf7 && (pc[1] & 0xf8) == 0xf8) {
+        context->ctx_RegEdx = 0;
+        context->ctx_RegEip += 2;
+        return os2_XCPT_CONTINUE_EXECUTION;
+      }
+      break;
+    case os2_XCPT_FLOAT_DENORMAL_OPERAND:
+    case os2_XCPT_FLOAT_DIVIDE_BY_ZERO:
+    case os2_XCPT_FLOAT_INEXACT_RESULT:
+    case os2_XCPT_FLOAT_INVALID_OPERATION:
+    case os2_XCPT_FLOAT_OVERFLOW:
+    case os2_XCPT_FLOAT_STACK_CHECK:
+    case os2_XCPT_FLOAT_UNDERFLOW:
+      if (java != NULL && (in_java || java->thread_state() == _thread_in_native) &&
+          os2_restore_x87(context)) {
+        return os2_XCPT_CONTINUE_EXECUTION;
+      }
+      break;
+    case os2_XCPT_UNABLE_TO_GROW_STACK:
+    case os2_XCPT_ILLEGAL_INSTRUCTION:
+    case os2_XCPT_PRIVILEGED_INSTRUCTION:
+    case os2_XCPT_DATATYPE_MISALIGNMENT:
+      break;
+    default:
+      return os2_XCPT_CONTINUE_SEARCH;
+  }
+  if (continuation != NULL) {
+    java->set_saved_exception_pc(pc);
+    context->ctx_RegEip = (os2_ULONG)continuation;
+    return os2_XCPT_CONTINUE_EXECUTION;
+  }
+  os2_report_fault(thread, report, context);
+  return os2_XCPT_CONTINUE_SEARCH;
+}
+#endif
+
+jint os2_create_vm(JavaVMInitArgs* args, bool* can_try_again) {
+#ifdef OS2_NATIVE_CORE
+  // Library initialization during bootstrap can change the caller's x87 state.
+  // Borrow the exception chain only until creation has finished.
+  OS2ProbeScope scope(os2_bootstrap_exception);
+  if (!scope.active()) return JNI_ERR;
+#endif
+  return Threads::create_vm(args, can_try_again);
+}
+
+static os2_ULONG _System os2_stack_guard_exception(
+    os2_PEXCEPTIONREPORTRECORD report, os2_PEXCEPTIONREGISTRATIONRECORD,
+    os2_PCONTEXTRECORD context, os2_PVOID) {
+#ifdef OS2_NATIVE_CORE
+  if (report->ExceptionNum == os2_XCPT_SIGNAL && report->fHandlerFlags == 0 &&
+      report->cParameters >= 1 && !ReduceSignalUsage && sig_event != 0) {
+    const os2_ULONG event = report->ExceptionInfo[0];
+    if (event == os2_XCPT_SIGNAL_INTR || event == os2_XCPT_SIGNAL_BREAK) {
+      const unsigned short saved_fs = os2_enter_native_fs();
+      const os2_APIRET rc = DosAcknowledgeSignalException(event);
+      os2_restore_fs(saved_fs);
+      if (rc == os2_NO_ERROR) {
+        os::signal_raise(event == os2_XCPT_SIGNAL_INTR ? SIGINT : SIGBREAK);
+        return os2_XCPT_CONTINUE_EXECUTION;
+      }
+    }
+  }
+#endif
+  if (InterceptOSException || context == NULL ||
+      report->fHandlerFlags != 0 ||
+      (context->ContextFlags & os2_CONTEXT_CONTROL) != os2_CONTEXT_CONTROL) {
+    return os2_XCPT_CONTINUE_SEARCH;
+  }
+#ifdef OS2_NATIVE_CORE
+  if (report->ExceptionNum != os2_XCPT_GUARD_PAGE_VIOLATION) {
+    return os2_dispatch_fault(report, context);
+  }
+#else
+  if (report->ExceptionNum != os2_XCPT_GUARD_PAGE_VIOLATION) {
+    return os2_XCPT_CONTINUE_SEARCH;
+  }
+#endif
+  if (report->cParameters < 2) return os2_XCPT_CONTINUE_SEARCH;
+  const os2_ULONG access = report->ExceptionInfo[0];
+  if (access != os2_XCPT_READ_ACCESS && access != os2_XCPT_WRITE_ACCESS) {
+    return os2_XCPT_CONTINUE_SEARCH;
+  }
+
+  JavaThread* thread = os2_guard_thread();
+  const address fault = (address)report->ExceptionInfo[1];
+  if (thread == NULL || fault < thread->stack_base() - thread->stack_size() ||
+      fault >= thread->stack_yellow_zone_base()) {
+    return os2_XCPT_CONTINUE_SEARCH;
+  }
+  const bool yellow_enabled = thread->stack_yellow_zone_enabled();
+  if (fault < thread->stack_red_zone_base() &&
+      (yellow_enabled || thread->stack_yellow_zone_disabled())) {
+    // Make the reserved stack available to the error reporter.
+    thread->disable_stack_red_zone();
+    if (yellow_enabled) thread->disable_stack_yellow_zone();
+    tty->print_raw_cr("An unrecoverable stack overflow has occurred in the native red zone.");
+#ifdef OS2_NATIVE_CORE
+    os2_report_fault(thread, report, context);
+#else
+    os2_report_fault(thread, EXCEPTION_GUARD_PAGE, report, context);
+#endif
+    return os2_XCPT_CONTINUE_SEARCH;
+  }
+  if (!yellow_enabled) {
+    return os2_XCPT_CONTINUE_SEARCH;
+  }
+
+  const address pc = (address)context->ctx_RegEip;
+  const bool in_java = thread->thread_state() == _thread_in_Java;
+  address continuation = NULL;
+  if (in_java) {
+    continuation = SharedRuntime::continuation_for_implicit_exception(
+        thread, pc, SharedRuntime::STACK_OVERFLOW);
+    if (continuation == NULL) return os2_XCPT_CONTINUE_SEARCH;
+  }
+  thread->disable_stack_yellow_zone();
+  if (!thread->stack_yellow_zone_disabled()) return os2_XCPT_CONTINUE_SEARCH;
+  if (in_java) {
+    thread->set_saved_exception_pc(pc);
+    context->ctx_RegEip = (os2_ULONG)continuation;
+  }
+  return os2_XCPT_CONTINUE_EXECUTION;
+}
+
+static void __attribute__((noinline)) os2_run_with_stack_guards(Thread* thread) {
+#ifndef OS2_NATIVE_CORE
+  if (!thread->is_Java_thread()) {
+    thread->run();
+    return;
+  }
+#endif
+  os2_EXCEPTIONREGISTRATIONRECORD scope = { NULL, os2_stack_guard_exception };
+  unsigned short saved_fs = os2_enter_native_fs();
+  os2_APIRET rc = DosSetExceptionHandler(&scope);
+  os2_restore_fs(saved_fs);
+  guarantee(rc == os2_NO_ERROR, "Could not register the native stack guard handler");
+  os::thread_local_storage_at_put(os2_guard_thread_slot, &scope);
+  thread->run();
+  os::thread_local_storage_at_put(os2_guard_thread_slot, NULL);
+  saved_fs = os2_enter_native_fs();
+  rc = DosUnsetExceptionHandler(&scope);
+  os2_restore_fs(saved_fs);
+  guarantee(rc == os2_NO_ERROR, "Could not unregister the native stack guard handler");
+}
+
+// The Win32 Java-call wrapper has its own exception scope. Install the native
+// handler inside it so an interpreter guard fault reaches the native path first.
+void __attribute__((noinline)) os2_call_with_stack_guards(
+    java_call_t call, JavaValue* value, methodHandle* method,
+    JavaCallArguments* args, Thread* thread) {
+#ifdef OS2_NATIVE_CORE
+  void* const previous = os::thread_local_storage_at(os2_guard_thread_slot);
+  const bool publish = thread->is_Java_thread() && os2_guard_thread() == NULL;
+#else
+  const bool primordial =
+      os::thread_local_storage_at(os2_guard_thread_slot) == &os2_vm_creator_guarded;
+  if (!primordial && os2_guard_thread() == NULL) {
+    call(value, method, args, thread);
+    return;
+  }
+#endif
+  os2_EXCEPTIONREGISTRATIONRECORD scope = { NULL, os2_stack_guard_exception };
+  unsigned short saved_fs = os2_enter_native_fs();
+  os2_APIRET rc = DosSetExceptionHandler(&scope);
+  os2_restore_fs(saved_fs);
+  guarantee(rc == os2_NO_ERROR, "Could not register the Java-call stack guard handler");
+#ifdef OS2_NATIVE_CORE
+  if (publish) {
+#else
+  if (primordial) {
+#endif
+    os::thread_local_storage_at_put(os2_guard_thread_slot, &scope);
+  }
+  call(value, method, args, thread);
+#ifdef OS2_NATIVE_CORE
+  if (publish) {
+    os::thread_local_storage_at_put(os2_guard_thread_slot, previous);
+  }
+#else
+  if (primordial) {
+    os::thread_local_storage_at_put(os2_guard_thread_slot, &os2_vm_creator_guarded);
+  }
+#endif
+  saved_fs = os2_enter_native_fs();
+  rc = DosUnsetExceptionHandler(&scope);
+  os2_restore_fs(saved_fs);
+  guarantee(rc == os2_NO_ERROR, "Could not unregister the Java-call stack guard handler");
+}
+#endif
 
 // Thread start routine for all new Java threads
 static unsigned __stdcall java_start(Thread* thread) {
@@ -465,6 +1136,7 @@ static unsigned __stdcall java_start(Thread* thread) {
 
 #if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
   const bool is_vm_thread = thread == VMThread::vm_thread();
+  const bool join_odin_vm_thread = is_vm_thread && osthr->native_thread_start() == NULL;
   bool ran_to_completion = false;
 #endif
 
@@ -476,6 +1148,10 @@ static unsigned __stdcall java_start(Thread* thread) {
   }
 
 
+#ifdef OS2_NATIVE_CORE
+  os2_run_with_stack_guards(thread);
+  ran_to_completion = true;
+#else
   if (UseVectoredExceptions) {
     // If we are using vectored exception we don't need to set a SEH
     thread->run();
@@ -488,21 +1164,26 @@ static unsigned __stdcall java_start(Thread* thread) {
     // by VM, so VM can genrate error dump when an exception occurred in non-
     // Java thread (e.g. VM thread).
     __try {
-       thread->run();
 #if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+       os2_run_with_stack_guards(thread);
        ran_to_completion = true;
+#else
+       thread->run();
 #endif
     } __except(topLevelExceptionFilter(
                (_EXCEPTION_POINTERS*)_exception_info())) {
         // Nothing to do.
     }
   }
+#endif
 
 #if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
   if (is_vm_thread) {
     guarantee(ran_to_completion, "VM thread did not complete its shutdown");
-    ThreadLocalStorage::set_thread(NULL);
-    os2_signal_vm_completion();
+    if (join_odin_vm_thread) {
+      ThreadLocalStorage::set_thread(NULL);
+      os2_signal_vm_completion(true);
+    }
     return 0;
   }
 #endif
@@ -517,6 +1198,7 @@ static unsigned __stdcall java_start(Thread* thread) {
   return 0;
 }
 
+#ifndef OS2_NATIVE_CORE
 static bool create_interrupt_event(OSThread* osthread) {
   HANDLE event = CreateEvent(NULL, true, false, NULL);
   if (event == NULL) return false;
@@ -529,14 +1211,244 @@ static bool create_interrupt_event(OSThread* osthread) {
   osthread->set_interrupt_event(event);
   return true;
 }
+#endif
 
 static void close_interrupt_event(OSThread* osthread) {
 #if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
-  os2_close_interrupt_event(osthread);
+  if (osthread->native_interrupt_event() != 0) os2_close_interrupt_event(osthread);
+#endif
+#ifdef OS2_NATIVE_CORE
+  assert(osthread->interrupt_event() == NULL, "native interrupt events are DOS objects");
+#else
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  if (osthread->interrupt_event() == NULL) return;
 #endif
   CloseHandle(osthread->interrupt_event());
+#endif
 }
 
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+#ifdef OS2_NATIVE_CORE
+static const bool use_native_java_threads = true;
+static const bool os2_native_core_build = true;
+#else
+static bool use_native_java_threads;
+static const bool os2_native_core_build = false;
+#endif
+
+struct NativeThreadStart : public CHeapObj {
+  enum State { preparing, ready, failed, running, cancelled, finished };
+  Thread* const thread;
+  ParkEvent* const progress;
+  ParkEvent* const start;
+
+  NativeThreadStart(Thread* worker)
+    : thread(worker), progress(ParkEvent::Allocate(NULL)),
+      start(ParkEvent::Allocate(NULL)), _state(preparing) {}
+
+  ~NativeThreadStart() {
+    ParkEvent::Release(start);
+    ParkEvent::Release(progress);
+  }
+
+  void publish(State state) {
+    __sync_synchronize();
+    _state = state;
+  }
+
+  State state() const {
+    const jint state = _state;
+    __sync_synchronize();
+    return (State)state;
+  }
+
+ private:
+  // The peer can observe this state before the associated unpark.
+  volatile jint _state;
+};
+
+static NativeThreadStart* native_thread_start(const OSThread* osthread) {
+  return (NativeThreadStart*)osthread->native_thread_start();
+}
+
+static os2_PTIB os2_current_tib() {
+  os2_PTIB tib = NULL;
+  const unsigned short saved_fs = os2_enter_native_fs();
+  const os2_APIRET rc = DosGetInfoBlocks(&tib, NULL);
+  os2_restore_fs(saved_fs);
+  return rc == os2_NO_ERROR ? tib : NULL;
+}
+
+bool os2_attached_stack_bounds(address& stack_base, size_t& stack_size) {
+  os2_PTIB tib = os2_current_tib();
+  if (tib == NULL) return false;
+
+  const uintptr_t low = (uintptr_t)tib->tib_pstack;
+  const uintptr_t high = (uintptr_t)tib->tib_pstacklimit;
+  const uintptr_t sp = (uintptr_t)os::current_stack_pointer();
+  const size_t page_size = os::vm_page_size();
+  if (low == 0 || low >= sp || sp >= high || low % page_size != 0 ||
+      high % page_size != 0) return false;
+
+  // The TIB bounds are the caller's usable stack. Verify the allocation
+  // base before the JNI guard code decides which pages it can own.
+  os2_ULONG bytes = page_size;
+  os2_ULONG flags = 0;
+  const unsigned short saved_fs = os2_enter_native_fs();
+  const os2_APIRET rc = DosQueryMem((char*)low, &bytes, &flags);
+  os2_restore_fs(saved_fs);
+  if (rc != os2_NO_ERROR || bytes != page_size ||
+      (flags & (os2_PAG_BASE | os2_PAG_FREE | os2_PAG_SHARED)) != os2_PAG_BASE) return false;
+
+  stack_base = (address)high;
+  stack_size = high - low;
+  return true;
+}
+
+static bool os2_record_committed_worker_stack(Thread* thread) {
+  os2_PTIB tib = os2_current_tib();
+  if (tib == NULL) return false;
+
+  char* base = (char*)tib->tib_pstack;
+  char* end = (char*)tib->tib_pstacklimit;
+  const size_t page_size = os::vm_page_size();
+  char* sp = (char*)os::current_stack_pointer();
+  if (base == NULL || base >= sp || sp >= end ||
+      (uintptr_t)base % page_size != 0 || (uintptr_t)end % page_size != 0) {
+    return false;
+  }
+
+  // kLIBC creates a committed stack. Its first page can be the system guard.
+  char* first_usable = base;
+  if (os2_stack_pages_match(base, base, base + page_size, true, true)) {
+    first_usable += page_size;
+  }
+  if (first_usable >= end ||
+      !os2_stack_pages_match(base, first_usable, end, true, false)) {
+    return false;
+  }
+  thread->set_stack_base((address)end);
+  thread->set_stack_size(end - base);
+  return true;
+}
+
+static void __attribute__((force_align_arg_pointer)) native_thread_entry(void* arg) {
+  NativeThreadStart* launch = (NativeThreadStart*)arg;
+  Thread* thread = launch->thread;
+  JavaThread* java_thread = thread->is_Java_thread() ? (JavaThread*)thread : NULL;
+  os::setup_fpu();
+  const bool stack_recorded = os2_record_committed_worker_stack(thread);
+  const bool java_initialized = stack_recorded && java_thread != NULL;
+  if (java_initialized) thread->initialize_thread_local_storage();
+  const bool guarded = java_initialized && java_thread->create_jni_stack_guard_pages();
+  const bool ready = stack_recorded && (java_thread == NULL || guarded);
+  launch->publish(ready ? NativeThreadStart::ready : NativeThreadStart::failed);
+  launch->progress->unpark();
+
+  NativeThreadStart::State state;
+  while ((state = launch->state()) != NativeThreadStart::running &&
+         state != NativeThreadStart::cancelled) {
+    launch->start->park();
+  }
+  if (state == NativeThreadStart::running) {
+    const bool is_vm_thread = thread == VMThread::vm_thread();
+    java_start(thread);
+    ThreadLocalStorage::set_thread(NULL);
+    // After publishing, neither the launch record nor the thread may be used.
+    if (is_vm_thread) os2_signal_vm_completion(false);
+    return;
+  }
+
+  if (guarded) java_thread->remove_stack_guard_pages();
+  if (java_initialized) ThreadLocalStorage::set_thread(NULL);
+  ParkEvent* progress = launch->progress;
+  launch->publish(NativeThreadStart::finished);
+  progress->unpark();
+}
+
+bool os::win32::native_java_threads_enabled() {
+  return use_native_java_threads;
+}
+
+bool os2_native_core_enabled() {
+  return os2_native_core_build;
+}
+
+static void wait_for_native_thread_ready(NativeThreadStart* launch) {
+  while (launch->state() == NativeThreadStart::preparing) {
+    launch->progress->park();
+  }
+}
+
+static void cancel_native_thread(NativeThreadStart* launch) {
+  launch->publish(NativeThreadStart::cancelled);
+  launch->start->unpark();
+  while (launch->state() != NativeThreadStart::finished) {
+    launch->progress->park();
+  }
+}
+
+void os::win32::cancel_native_java_thread(JavaThread* thread) {
+  ThreadBlockInVM blocked(JavaThread::current());
+  cancel_native_thread(native_thread_start(thread->osthread()));
+}
+
+static bool create_native_thread(Thread* thread, size_t stack_size) {
+  const bool java = thread->is_Java_thread();
+  if (stack_size == 0) stack_size = os::win32::default_stack_size();
+  const size_t min_stack_size =
+      (StackYellowPages + StackRedPages + StackShadowPages + 2 * BytesPerWord)
+      * os::vm_page_size();
+  stack_size = MAX2(stack_size, min_stack_size);
+  if (stack_size > INT_MAX - os::vm_page_size()) return false;
+  stack_size = align_size_up(stack_size, os::vm_page_size());
+
+  OSThread* osthread = new OSThread(NULL, NULL);
+  if (osthread == NULL) return false;
+  if (java && !os2_create_interrupt_event(osthread)) {
+    delete osthread;
+    return false;
+  }
+  NativeThreadStart* launch = new NativeThreadStart(thread);
+  osthread->set_native_thread_start(launch);
+  thread->set_osthread(osthread);
+  const int tid = _beginthread(native_thread_entry, NULL, (unsigned)stack_size, launch);
+  if (tid < 0) {
+    thread->set_osthread(NULL);
+    os::free_thread(osthread);
+    return false;
+  }
+  osthread->set_thread_id(tid);
+  if (java) {
+    ThreadBlockInVM blocked(JavaThread::current());
+    wait_for_native_thread_ready(launch);
+  } else {
+    // Internal workers only inspect their OS stack before the start gate.
+    // They do not need HotSpot locks or participation in a safepoint.
+    wait_for_native_thread_ready(launch);
+  }
+  if (launch->state() != NativeThreadStart::ready) {
+    if (java) {
+      os::win32::cancel_native_java_thread((JavaThread*)thread);
+    } else {
+      cancel_native_thread(launch);
+    }
+    thread->set_osthread(NULL);
+    os::free_thread(osthread);
+    return false;
+  }
+  osthread->set_state(INITIALIZED);
+  return true;
+}
+
+bool os::win32::create_native_java_thread(JavaThread* thread, size_t stack_size) {
+  assert(!Threads_lock->owned_by_self(), "native startup waits outside Threads_lock");
+  if (stack_size == 0) stack_size = JavaThread::stack_size_at_create();
+  return create_native_thread(thread, stack_size);
+}
+#endif
+
+#ifndef OS2_NATIVE_CORE
 static OSThread* create_os_thread(Thread* thread, HANDLE thread_handle, int thread_id) {
   // Allocate the OSThread object
   OSThread* osthread = new OSThread(NULL, NULL);
@@ -564,11 +1476,35 @@ static OSThread* create_os_thread(Thread* thread, HANDLE thread_handle, int thre
 
   return osthread;
 }
+#endif
 
+
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+static bool os2_attach_current_thread(JavaThread* thread) {
+  os2_PTIB tib = os2_current_tib();
+  if (tib == NULL || tib->tib_ptib2 == NULL) return false;
+  OSThread* osthread = new OSThread(NULL, NULL);
+  if (osthread == NULL) return false;
+  if (!os2_create_interrupt_event(osthread)) {
+    delete osthread;
+    return false;
+  }
+  osthread->set_thread_id(tib->tib_ptib2->tib2_ultid);
+  osthread->set_state(RUNNABLE);
+  thread->set_osthread(osthread);
+  return true;
+}
+#endif
 
 bool os::create_attached_thread(JavaThread* thread) {
+#ifdef OS2_NATIVE_CORE
+  return os2_attach_current_thread(thread);
+#else
 #ifdef ASSERT
   thread->verify_not_published();
+#endif
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  if (use_native_java_threads) return os2_attach_current_thread(thread);
 #endif
   HANDLE thread_h;
   if (!DuplicateHandle(main_process, GetCurrentThread(), GetCurrentProcess(),
@@ -576,7 +1512,7 @@ bool os::create_attached_thread(JavaThread* thread) {
     fatal("DuplicateHandle failed\n");
   }
   OSThread* osthread = create_os_thread(thread, thread_h,
-                                        (int)current_thread_id());
+                                        (int)GetCurrentThreadId());
   if (osthread == NULL) {
      CloseHandle(thread_h);
      return false;
@@ -587,9 +1523,16 @@ bool os::create_attached_thread(JavaThread* thread) {
 
   thread->set_osthread(osthread);
   return true;
+#endif
 }
 
 bool os::create_main_thread(JavaThread* thread) {
+#ifdef OS2_NATIVE_CORE
+  return create_attached_thread(thread);
+#else
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  if (use_native_java_threads) return create_attached_thread(thread);
+#endif
 #ifdef ASSERT
   thread->verify_not_published();
 #endif
@@ -605,10 +1548,28 @@ bool os::create_main_thread(JavaThread* thread) {
 
   thread->set_osthread(_starting_thread);
   return true;
+#endif
 }
 
 // Allocate and initialize a new OSThread
 bool os::create_thread(Thread* thread, ThreadType thr_type, size_t stack_size) {
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  if (os2_native_core_build && thr_type == os::java_thread) {
+    return os::win32::create_native_java_thread((JavaThread*)thread, stack_size);
+  }
+  if (use_native_java_threads &&
+      (thr_type == os::watcher_thread || thr_type == os::pgc_thread ||
+       thr_type == os::cgc_thread || thr_type == os::vm_thread)) {
+    if (stack_size == 0 && VMThreadStackSize > 0) {
+      stack_size = (size_t)VMThreadStackSize * K;
+    }
+    return create_native_thread(thread, stack_size);
+  }
+#endif
+#ifdef OS2_NATIVE_CORE
+  // Core has no compiler workers.
+  return false;
+#else
   unsigned thread_id;
 
   // Allocate the OSThread object
@@ -730,37 +1691,62 @@ bool os::create_thread(Thread* thread, ThreadType thr_type, size_t stack_size) {
 
   // The thread is returned suspended (in state INITIALIZED), and is started higher up in the call chain
   return true;
+#endif
 }
 
 
 // Free Win32 resources related to the OSThread
 void os::free_thread(OSThread* osthread) {
   assert(osthread != NULL, "osthread not set");
-  CloseHandle(osthread->thread_handle());
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  if (native_thread_start(osthread) != NULL) delete native_thread_start(osthread);
+#endif
+#ifdef OS2_NATIVE_CORE
+  assert(osthread->thread_handle() == NULL, "native threads have no Win32 handle");
+#else
+  if (osthread->thread_handle() != NULL) CloseHandle(osthread->thread_handle());
+#endif
   close_interrupt_event(osthread);
   delete osthread;
 }
 
 
 static int    has_performance_count = 0;
-static jlong first_filetime;
+static jlong initial_wall_ticks;
 static jlong initial_performance_count;
 static jlong performance_frequency;
 
+#ifdef OS2_NATIVE_CORE
+extern jlong os2_wall_clock_ticks();
+#endif
 
+// Both profiles express fallback intervals in ticks of 100 nanoseconds.
+static jlong wall_clock_ticks() {
+#ifdef OS2_NATIVE_CORE
+  return os2_wall_clock_ticks();
+#else
+  FILETIME wall;
+  GetSystemTimeAsFileTime(&wall);
+  return jlong_from(wall.dwHighDateTime, wall.dwLowDateTime);
+#endif
+}
+
+
+#ifndef OS2_NATIVE_CORE
 jlong as_long(LARGE_INTEGER x) {
   jlong result = 0; // initialization to avoid warning
   set_high(&result, x.HighPart);
   set_low(&result,  x.LowPart);
   return result;
 }
+#endif
 
 #if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
 static bool query_native_timer_frequency(jlong* frequency) {
   os2_ULONG value;
-  const unsigned short saved_fs = RestoreOS2FS();
+  const unsigned short saved_fs = os2_enter_native_fs();
   const os2_APIRET rc = DosTmrQueryFreq(&value);
-  SetFS(saved_fs);
+  os2_restore_fs(saved_fs);
   if (rc != os2_NO_ERROR || value == 0) return false;
   *frequency = value;
   return true;
@@ -768,9 +1754,9 @@ static bool query_native_timer_frequency(jlong* frequency) {
 
 static bool query_native_timer_counter(jlong* count) {
   os2_QWORD value;
-  const unsigned short saved_fs = RestoreOS2FS();
+  const unsigned short saved_fs = os2_enter_native_fs();
   const os2_APIRET rc = DosTmrQueryTime(&value);
-  SetFS(saved_fs);
+  os2_restore_fs(saved_fs);
   if (rc != os2_NO_ERROR) return false;
   *count = jlong_from(value.ulHi, value.ulLo);
   return true;
@@ -781,9 +1767,7 @@ static jlong native_performance_counter() {
   if (query_native_timer_counter(&count)) return count;
 
   // Keep the published counter origin and frequency if a sample fails.
-  FILETIME wall;
-  GetSystemTimeAsFileTime(&wall);
-  const jlong elapsed = jlong_from(wall.dwHighDateTime, wall.dwLowDateTime) - first_filetime;
+  const jlong elapsed = wall_clock_ticks() - initial_wall_ticks;
   return initial_performance_count +
          (jlong)((double)elapsed * performance_frequency / 10000000.0);
 }
@@ -799,9 +1783,7 @@ jlong os::elapsed_counter() {
     return as_long(count) - initial_performance_count;
 #endif
   } else {
-    FILETIME wt;
-    GetSystemTimeAsFileTime(&wt);
-    return (jlong_from(wt.dwHighDateTime, wt.dwLowDateTime) - first_filetime);
+    return wall_clock_ticks() - initial_wall_ticks;
   }
 }
 
@@ -820,8 +1802,25 @@ julong os::available_memory() {
   return win32::available_memory();
 }
 
+#ifdef OS2_NATIVE_CORE
+static bool query_os2_system_info(os2_ULONG first, os2_ULONG last,
+                                  os2_ULONG* values) {
+  const unsigned short saved_fs = os2_enter_native_fs();
+  const os2_APIRET rc = DosQuerySysInfo(first, last, values,
+                                        (last - first + 1) * sizeof(*values));
+  os2_restore_fs(saved_fs);
+  return rc == os2_NO_ERROR;
+}
+#endif
+
 julong os::win32::available_memory() {
-#ifdef __WIN32OS2__
+#ifdef OS2_NATIVE_CORE
+  os2_ULONG memory[2];
+  if (!query_os2_system_info(os2_QSV_TOTPHYSMEM, os2_QSV_TOTRESMEM, memory)) {
+    return 0;
+  }
+  return memory[0] > memory[1] ? memory[0] - memory[1] : 0;
+#elif defined(__WIN32OS2__)
   MEMORYSTATUS ms;
   ms.dwLength = sizeof(ms);
   GlobalMemoryStatus(&ms);
@@ -861,6 +1860,9 @@ typedef UINT_PTR DWORD_PTR;
 #endif
 
 int os::active_processor_count() {
+#ifdef OS2_NATIVE_CORE
+  return processor_count();
+#else
   DWORD_PTR lpProcessAffinityMask = 0;
   DWORD_PTR lpSystemAffinityMask = 0;
   int proc_count = processor_count();
@@ -876,6 +1878,7 @@ int os::active_processor_count() {
   } else {
     return proc_count;
   }
+#endif
 }
 
 bool os::distribute_processes(uint length, uint* distribution) {
@@ -890,9 +1893,7 @@ bool os::bind_to_processor(uint processor_id) {
 
 static void initialize_performance_counter() {
 #if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
-  FILETIME wall;
-  GetSystemTimeAsFileTime(&wall);
-  first_filetime = jlong_from(wall.dwHighDateTime, wall.dwLowDateTime);
+  initial_wall_ticks = wall_clock_ticks();
   has_performance_count = query_native_timer_frequency(&performance_frequency) &&
                           query_native_timer_counter(&initial_performance_count);
 #else
@@ -904,9 +1905,7 @@ static void initialize_performance_counter() {
     initial_performance_count = as_long(count);
   } else {
     has_performance_count = 0;
-    FILETIME wt;
-    GetSystemTimeAsFileTime(&wt);
-    first_filetime = jlong_from(wt.dwHighDateTime, wt.dwLowDateTime);
+    initial_wall_ticks = wall_clock_ticks();
   }
 #endif
 }
@@ -958,11 +1957,14 @@ jlong offset() {
 }
 #endif
 
+#ifndef OS2_NATIVE_CORE
 jlong windows_to_java_time(FILETIME wt) {
   jlong a = jlong_from(wt.dwHighDateTime, wt.dwLowDateTime);
   return (a - offset()) / 10000;
 }
+#endif
 
+#ifndef OS2_NATIVE_CORE
 FILETIME java_to_windows_time(jlong l) {
   jlong a = (l * 10000) + offset();
   FILETIME result;
@@ -970,6 +1972,7 @@ FILETIME java_to_windows_time(jlong l) {
   result.dwLowDateTime  = low(a);
   return result;
 }
+#endif
 
 // For now, we say that Windows does not support vtime.  I have no idea
 // whether it can actually be made to (DLD, 9/13/05).
@@ -986,9 +1989,13 @@ jlong os::javaTimeMillis() {
   if (UseFakeTimers) {
     return fake_time++;
   } else {
+#ifdef OS2_NATIVE_CORE
+    return wall_clock_ticks() / 10000;
+#else
     FILETIME wt;
     GetSystemTimeAsFileTime(&wt);
     return windows_to_java_time(wt);
+#endif
   }
 }
 
@@ -1051,16 +2058,40 @@ void os::javaTimeNanos_info(jvmtiTimerInfo *info_ptr) {
 }
 
 char* os::local_time_string(char *buf, size_t buflen) {
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  os2_DATETIME local_time;
+  const unsigned short saved_fs = os2_enter_native_fs();
+  const os2_APIRET rc = DosGetDateTime(&local_time);
+  os2_restore_fs(saved_fs);
+  if (rc != os2_NO_ERROR) {
+    jio_snprintf(buf, buflen, "Local time unavailable");
+    return buf;
+  }
+  jio_snprintf(buf, buflen, "%d-%02d-%02d %02d:%02d:%02d",
+               local_time.year, local_time.month, local_time.day,
+               local_time.hours, local_time.minutes, local_time.seconds);
+#else
   SYSTEMTIME st;
   GetLocalTime(&st);
   jio_snprintf(buf, buflen, "%d-%02d-%02d %02d:%02d:%02d",
                st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+#endif
   return buf;
 }
 
 bool os::getTimesSecs(double* process_real_time,
                      double* process_user_time,
                      double* process_system_time) {
+#ifdef OS2_NATIVE_CORE
+  struct tms cpu;
+  const clock_t elapsed = times(&cpu);
+  const long frequency = sysconf(_SC_CLK_TCK);
+  if (elapsed == (clock_t)-1 || frequency <= 0) return false;
+  *process_real_time = (double)elapsed / frequency;
+  *process_user_time = (double)cpu.tms_utime / frequency;
+  *process_system_time = (double)cpu.tms_stime / frequency;
+  return true;
+#else
   HANDLE h_process = GetCurrentProcess();
   FILETIME create_time, exit_time, kernel_time, user_time;
   BOOL result = GetProcessTimes(h_process,
@@ -1081,6 +2112,7 @@ bool os::getTimesSecs(double* process_real_time,
   } else {
     return false;
   }
+#endif
 }
 
 void os::shutdown() {
@@ -1115,6 +2147,7 @@ void os::die() {
 //
 // The declarations for DIR and struct dirent are in jvm_win32.h.
 
+#ifndef OS2_NATIVE_CORE
 /* Caller must have already run dirname through JVM_NativePath, which removes
    duplicate slashes and converts all instances of '/' into '\\'. */
 
@@ -1238,12 +2271,18 @@ const char* os::get_temp_directory() {
     return path_buf;
   }
 }
+#endif
 
 static bool file_exists(const char* filename) {
   if (filename == NULL || strlen(filename) == 0) {
     return false;
   }
+#ifdef OS2_NATIVE_CORE
+  struct stat info;
+  return ::stat(filename, &info) == 0;
+#else
   return GetFileAttributes(filename) != INVALID_FILE_ATTRIBUTES;
+#endif
 }
 
 void os::dll_build_name(char *buffer, size_t buflen,
@@ -1754,10 +2793,21 @@ void os::print_dll_info(outputStream *st) {
 #endif /* __WIN32OS2__ */
 
 // function pointer to Windows API "GetNativeSystemInfo".
+#ifndef OS2_NATIVE_CORE
 typedef void (WINAPI *GetNativeSystemInfo_func_type)(LPSYSTEM_INFO);
 static GetNativeSystemInfo_func_type _GetNativeSystemInfo;
+#endif
 
 void os::print_os_info(outputStream* st) {
+#ifdef OS2_NATIVE_CORE
+  os2_ULONG version[3];
+  if (query_os2_system_info(os2_QSV_VERSION_MAJOR, os2_QSV_VERSION_REVISION, version)) {
+    st->print_cr("OS: OS/2 kernel version %lu.%lu revision %lu",
+                 version[0], version[1], version[2]);
+  } else {
+    st->print_cr("OS: OS/2");
+  }
+#else
   st->print("OS:");
 
   OSVERSIONINFOEX osvi;
@@ -1841,12 +2891,17 @@ void os::print_os_info(outputStream* st) {
   st->print(" Build %d", osvi.dwBuildNumber);
   st->print(" %s", osvi.szCSDVersion);           // service pack
   st->cr();
+#endif
 }
 
 void os::print_memory_info(outputStream* st) {
   st->print("Memory:");
   st->print(" %dk page", os::vm_page_size()>>10);
 
+#ifdef OS2_NATIVE_CORE
+  st->print_cr(", physical " UINT64_FORMAT "k (" UINT64_FORMAT "k free)",
+               os::physical_memory() >> 10, os::available_memory() >> 10);
+#else
 #ifdef __WIN32OS2__
   MEMORYSTATUS ms;
   ms.dwLength = sizeof(ms);
@@ -1870,9 +2925,23 @@ void os::print_memory_info(outputStream* st) {
   st->print("(%uk free)", ms.ullAvailPageFile >> 10);
 #endif
   st->cr();
+#endif
 }
 
 void os::print_siginfo(outputStream *st, void *siginfo) {
+#ifdef OS2_NATIVE_CORE
+  os2_PEXCEPTIONREPORTRECORD er = (os2_PEXCEPTIONREPORTRECORD)siginfo;
+  st->print("siginfo: ExceptionCode=0x%x", (unsigned int)er->ExceptionNum);
+  if (er->ExceptionNum == os2_XCPT_ACCESS_VIOLATION && er->cParameters >= 2) {
+    const os2_ULONG access = er->ExceptionInfo[0];
+    if (access == os2_XCPT_READ_ACCESS) st->print(", reading address");
+    else if (access == os2_XCPT_WRITE_ACCESS) st->print(", writing address");
+    else if (access == os2_XCPT_EXECUTE_ACCESS) st->print(", executing address");
+    else st->print(", access=%lu, address", (unsigned long)access);
+    st->print(" " INTPTR_FORMAT, er->ExceptionInfo[1]);
+  }
+  st->cr();
+#else
   EXCEPTION_RECORD* er = (EXCEPTION_RECORD*)siginfo;
   st->print("siginfo:");
   st->print(" ExceptionCode=0x%x", er->ExceptionCode);
@@ -1904,6 +2973,7 @@ void os::print_siginfo(outputStream *st, void *siginfo) {
     }
   }
   st->cr();
+#endif
 }
 
 void os::print_signal_handlers(outputStream* st, char* buf, size_t buflen) {
@@ -1981,6 +3051,15 @@ void os::print_jni_name_suffix_on(outputStream* st, int args_size) {
 // from src/windows/hpi/src/system_md.c
 
 size_t os::lasterror(char *buf, size_t len) {
+#ifdef OS2_NATIVE_CORE
+  if (len == 0) return 0;
+  const int error = errno;
+  const char* message = error == 0 ? "" : strerror(error);
+  const size_t bytes = MIN2(strlen(message), len - 1);
+  memcpy(buf, message, bytes);
+  buf[bytes] = '\0';
+  return bytes;
+#else
   long errval;
 
   if ((errval = GetLastError()) != 0) {
@@ -2013,9 +3092,11 @@ size_t os::lasterror(char *buf, size_t len) {
     return n;
   }
   return 0;
+#endif
 }
 
 // sun.misc.Signal
+#ifndef OS2_NATIVE_CORE
 // NOTE that this is a workaround for an apparent kernel bug where if
 // a signal handler for SIGBREAK is installed then that signal handler
 // takes priority over the console control handler for CTRL_CLOSE_EVENT.
@@ -2023,6 +3104,10 @@ size_t os::lasterror(char *buf, size_t len) {
 static void (*sigbreakHandler)(int) = NULL;
 
 static void UserHandler(int sig, void *siginfo, void *context) {
+#else
+static void UserHandler(int sig) {
+  if (sig == SIGINT && is_error_reported()) os::die();
+#endif
   os::signal_notify(sig);
   // We need to reinstate the signal handler each time...
   os::signal(sig, (void*)UserHandler);
@@ -2033,6 +3118,9 @@ void* os::user_handler() {
 }
 
 void* os::signal(int signal_number, void* handler) {
+#ifdef OS2_NATIVE_CORE
+  return (void*)::signal(signal_number, (void (*)(int))handler);
+#else
   if ((signal_number == SIGBREAK) && (!ReduceSignalUsage)) {
     void (*oldHandler)(int) = sigbreakHandler;
     sigbreakHandler = (void (*)(int)) handler;
@@ -2040,12 +3128,14 @@ void* os::signal(int signal_number, void* handler) {
   } else {
     return (void*)::signal(signal_number, (void (*)(int))handler);
   }
+#endif
 }
 
 void os::signal_raise(int signal_number) {
   raise(signal_number);
 }
 
+#ifndef OS2_NATIVE_CORE
 // The Win32 C runtime library maps all console control events other than ^C
 // into SIGBREAK, which makes it impossible to distinguish ^BREAK from close,
 // logoff, and shutdown events.  We therefore install our own console handler
@@ -2080,6 +3170,7 @@ static BOOL WINAPI consoleHandler(DWORD event) {
   }
   return FALSE;
 }
+#endif
 
 /*
  * The following code is moved from os.cpp for making this
@@ -2094,14 +3185,24 @@ int os::sigexitnum_pd(){
 
 // a counter for each possible signal value, including signal_thread exit signal
 static volatile jint pending_signals[NSIG+1] = { 0 };
+#if !defined(__WIN32OS2__) || defined(COMPILER1) || defined(COMPILER2)
 static HANDLE sig_sem;
+#endif
 
 void os::signal_init_pd() {
   // Initialize signal structures
   memset((void*)pending_signals, 0, sizeof(pending_signals));
 
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  const unsigned short saved_fs = os2_enter_native_fs();
+  const os2_APIRET rc = DosCreateEventSem(NULL, &sig_event, 0, FALSE);
+  os2_restore_fs(saved_fs);
+  guarantee(rc == os2_NO_ERROR, "Could not create signal dispatcher event");
+#else
   sig_sem = ::CreateSemaphore(NULL, 0, NSIG+1, NULL);
+#endif
 
+#ifndef OS2_NATIVE_CORE
   // Programs embedding the VM do not want it to attempt to receive
   // events like CTRL_LOGOFF_EVENT, which are used to implement the
   // shutdown hooks mechanism introduced in 1.3.  For example, when
@@ -2120,19 +3221,41 @@ void os::signal_init_pd() {
     // Add a CTRL-C handler
     SetConsoleCtrlHandler(consoleHandler, TRUE);
   }
+#endif
 }
 
 void os::signal_notify(int signal_number) {
-  BOOL ret;
-
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  // -Xrs leaves the dispatcher disabled.
+  if (sig_event == 0) return;
+#endif
   Atomic::inc(&pending_signals[signal_number]);
-  ret = ::ReleaseSemaphore(sig_sem, 1, NULL);
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  const unsigned short saved_fs = os2_enter_native_fs();
+  const os2_APIRET rc = DosPostEventSem(sig_event);
+  os2_restore_fs(saved_fs);
+  guarantee(rc == os2_NO_ERROR || rc == os2_ERROR_ALREADY_POSTED ||
+            rc == os2_ERROR_TOO_MANY_POSTS, "Could not post signal dispatcher event");
+#else
+  BOOL ret = ::ReleaseSemaphore(sig_sem, 1, NULL);
   assert(ret != 0, "ReleaseSemaphore() failed");
+#endif
 }
 
 static int check_pending_signals(bool wait_for_signal) {
-  DWORD ret;
   while (true) {
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+    if (wait_for_signal) {
+      // Only the dispatcher resets the event. Earlier posts remain in
+      // pending_signals, and a later post wakes the wait below.
+      os2_ULONG count;
+      const unsigned short saved_fs = os2_enter_native_fs();
+      const os2_APIRET rc = DosResetEventSem(sig_event, &count);
+      os2_restore_fs(saved_fs);
+      guarantee(rc == os2_NO_ERROR || rc == os2_ERROR_ALREADY_RESET,
+                "Could not reset signal dispatcher event");
+    }
+#endif
     for (int i = 0; i < NSIG + 1; i++) {
       jint n = pending_signals[i];
       if (n > 0 && n == Atomic::cmpxchg(n - 1, &pending_signals[i], n)) {
@@ -2151,12 +3274,21 @@ static int check_pending_signals(bool wait_for_signal) {
     do {
       thread->set_suspend_equivalent();
       // cleared by handle_special_suspend_equivalent_condition() or java_suspend_self()
-      ret = ::WaitForSingleObject(sig_sem, INFINITE);
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+      const unsigned short saved_fs = os2_enter_native_fs();
+      const os2_APIRET rc = DosWaitEventSem(sig_event, os2_SEM_INDEFINITE_WAIT);
+      os2_restore_fs(saved_fs);
+      guarantee(rc == os2_NO_ERROR || rc == os2_ERROR_INTERRUPT,
+                "Could not wait on signal dispatcher event");
+#else
+      DWORD ret = ::WaitForSingleObject(sig_sem, INFINITE);
       assert(ret == WAIT_OBJECT_0, "WaitForSingleObject() failed");
+#endif
 
       // were we externally suspended while we were waiting?
       threadIsSuspended = thread->handle_special_suspend_equivalent_condition();
       if (threadIsSuspended) {
+#if !defined(__WIN32OS2__) || defined(COMPILER1) || defined(COMPILER2)
         //
         // The semaphore has been incremented, but while we were waiting
         // another thread suspended us. We don't want to continue running
@@ -2165,6 +3297,7 @@ static int check_pending_signals(bool wait_for_signal) {
         //
         ret = ::ReleaseSemaphore(sig_sem, 1, NULL);
         assert(ret != 0, "ReleaseSemaphore() failed");
+#endif
 
         thread->java_suspend_self();
       }
@@ -2182,6 +3315,7 @@ int os::signal_wait() {
 
 // Implicit OS exception handling
 
+#ifndef OS2_NATIVE_CORE
 LONG Handle_Exception(struct _EXCEPTION_POINTERS* exceptionInfo, address handler) {
   JavaThread* thread = JavaThread::current();
   // Save pc in thread
@@ -2202,6 +3336,7 @@ LONG Handle_Exception(struct _EXCEPTION_POINTERS* exceptionInfo, address handler
   // Continue the execution
   return EXCEPTION_CONTINUE_EXECUTION;
 }
+#endif
 
 
 // Used for PostMortemDump
@@ -2239,6 +3374,23 @@ struct siglabel {
 
 
 struct siglabel exceptlabels[] = {
+#ifdef OS2_NATIVE_CORE
+    {"EXCEPTION_ACCESS_VIOLATION", (int)os2_XCPT_ACCESS_VIOLATION},
+    {"EXCEPTION_DATATYPE_MISALIGNMENT", (int)os2_XCPT_DATATYPE_MISALIGNMENT},
+    {"EXCEPTION_FLT_DENORMAL_OPERAND", (int)os2_XCPT_FLOAT_DENORMAL_OPERAND},
+    {"EXCEPTION_FLT_DIVIDE_BY_ZERO", (int)os2_XCPT_FLOAT_DIVIDE_BY_ZERO},
+    {"EXCEPTION_FLT_INEXACT_RESULT", (int)os2_XCPT_FLOAT_INEXACT_RESULT},
+    {"EXCEPTION_FLT_INVALID_OPERATION", (int)os2_XCPT_FLOAT_INVALID_OPERATION},
+    {"EXCEPTION_FLT_OVERFLOW", (int)os2_XCPT_FLOAT_OVERFLOW},
+    {"EXCEPTION_FLT_STACK_CHECK", (int)os2_XCPT_FLOAT_STACK_CHECK},
+    {"EXCEPTION_FLT_UNDERFLOW", (int)os2_XCPT_FLOAT_UNDERFLOW},
+    {"EXCEPTION_INT_DIVIDE_BY_ZERO", (int)os2_XCPT_INTEGER_DIVIDE_BY_ZERO},
+    {"EXCEPTION_INT_OVERFLOW", (int)os2_XCPT_INTEGER_OVERFLOW},
+    {"EXCEPTION_PRIV_INSTRUCTION", (int)os2_XCPT_PRIVILEGED_INSTRUCTION},
+    {"EXCEPTION_ILLEGAL_INSTRUCTION", (int)os2_XCPT_ILLEGAL_INSTRUCTION},
+    {"EXCEPTION_STACK_OVERFLOW", (int)os2_XCPT_UNABLE_TO_GROW_STACK},
+    {"EXCEPTION_GUARD_PAGE", (int)os2_XCPT_GUARD_PAGE_VIOLATION},
+#else
     def_excpt(EXCEPTION_ACCESS_VIOLATION),
     def_excpt(EXCEPTION_DATATYPE_MISALIGNMENT),
     def_excpt(EXCEPTION_BREAKPOINT),
@@ -2263,7 +3415,8 @@ struct siglabel exceptlabels[] = {
     def_excpt(EXCEPTION_GUARD_PAGE),
     def_excpt(EXCEPTION_INVALID_HANDLE),
     def_excpt(EXCEPTION_UNCAUGHT_CXX_EXCEPTION),
-    NULL, 0
+#endif
+    {NULL, 0}
 };
 
 const char* os::exception_name(int exception_code, char *buf, size_t size) {
@@ -2278,6 +3431,7 @@ const char* os::exception_name(int exception_code, char *buf, size_t size) {
 }
 
 //-----------------------------------------------------------------------------
+#ifndef OS2_NATIVE_CORE
 LONG Handle_IDiv_Exception(struct _EXCEPTION_POINTERS* exceptionInfo) {
   // handle exception caused by idiv; should only happen for -MinInt/-1
   // (division by zero is handled explicitly)
@@ -2367,6 +3521,7 @@ LONG WINAPI Handle_FLT_Exception(struct _EXCEPTION_POINTERS* exceptionInfo) {
 // Fatal error reporting is single threaded so we can make this a
 // static and preallocated.  If it's more than MAX_PATH silently ignore
 // it.
+#endif
 static char saved_error_file[MAX_PATH] = {0};
 
 void os::set_error_file(const char *logfile) {
@@ -2375,6 +3530,7 @@ void os::set_error_file(const char *logfile) {
   }
 }
 
+#ifndef OS2_NATIVE_CORE
 static inline void report_error(Thread* t, DWORD exception_code,
                                 address addr, void* siginfo, void* context) {
   VMError err(t, exception_code, addr, siginfo, context);
@@ -2388,6 +3544,19 @@ static inline void report_error(Thread* t, DWORD exception_code,
 LONG WINAPI topLevelExceptionFilter(struct _EXCEPTION_POINTERS* exceptionInfo) {
   if (InterceptOSException) return EXCEPTION_CONTINUE_SEARCH;
   DWORD exception_code = exceptionInfo->ExceptionRecord->ExceptionCode;
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  if (exception_code == EXCEPTION_GUARD_PAGE &&
+      exceptionInfo->ExceptionRecord->NumberParameters >= 2) {
+    JavaThread* owner = os2_guard_thread();
+    if (owner != NULL) {
+      const address fault = (address)exceptionInfo->ExceptionRecord->ExceptionInformation[1];
+      if (fault < owner->stack_base() - owner->stack_size() ||
+          fault >= owner->stack_base()) {
+        return EXCEPTION_CONTINUE_SEARCH;
+      }
+    }
+  }
+#endif
 #ifdef _M_IA64
   address pc = (address) exceptionInfo->ContextRecord->StIIP;
 #elif _M_AMD64
@@ -2738,12 +3907,38 @@ LONG WINAPI topLevelExceptionFilter(struct _EXCEPTION_POINTERS* exceptionInfo) {
   return EXCEPTION_CONTINUE_SEARCH;
 }
 
+#endif
 #ifndef _WIN64
 // Special care for fast JNI accessors.
 // jni_fast_Get<Primitive>Field can trap at certain pc's if a GC kicks in and
 // the heap gets shrunk before the field access.
 // Need to install our own structured exception handler since native code may
 // install its own.
+#ifdef OS2_NATIVE_CORE
+static os2_ULONG _System os2_fast_jni_exception(
+    os2_PEXCEPTIONREPORTRECORD report, os2_PEXCEPTIONREGISTRATIONRECORD,
+    os2_PCONTEXTRECORD context, os2_PVOID) {
+  if (context != NULL && report->fHandlerFlags == 0 &&
+      (context->ContextFlags & os2_CONTEXT_CONTROL) &&
+      report->ExceptionNum == os2_XCPT_ACCESS_VIOLATION) {
+    const address pc = (address)context->ctx_RegEip;
+    const address slow = JNI_FastGetField::find_slowcase_pc(pc);
+    if (slow != (address)-1) {
+      JavaThread::current()->set_saved_exception_pc(pc);
+      context->ctx_RegEip = (os2_ULONG)slow;
+      return os2_XCPT_CONTINUE_EXECUTION;
+    }
+  }
+  return os2_XCPT_CONTINUE_SEARCH;
+}
+
+#define DEFINE_FAST_GETFIELD(Return,Fieldname,Result) \
+Return JNICALL jni_fast_Get##Result##Field_wrapper(JNIEnv *env, jobject obj, jfieldID fieldID) { \
+  OS2ProbeScope scope(os2_fast_jni_exception); \
+  guarantee(scope.active(), "Could not register the OS/2 fast JNI handler"); \
+  return (*JNI_FastGetField::jni_fast_Get##Result##Field_fp)(env, obj, fieldID); \
+}
+#else
 LONG WINAPI fastJNIAccessorExceptionFilter(struct _EXCEPTION_POINTERS* exceptionInfo) {
   DWORD exception_code = exceptionInfo->ExceptionRecord->ExceptionCode;
   if (exception_code == EXCEPTION_ACCESS_VIOLATION) {
@@ -2765,6 +3960,7 @@ Return JNICALL jni_fast_Get##Result##Field_wrapper(JNIEnv *env, jobject obj, jfi
   } \
   return ret; \
 }
+#endif
 
 DEFINE_FAST_GETFIELD(jboolean, bool,   Boolean)
 DEFINE_FAST_GETFIELD(jbyte,    byte,   Byte)
@@ -3035,10 +4231,17 @@ bool os::can_commit_large_page_memory() {
 }
 
 bool os::can_execute_large_page_memory() {
+#ifdef OS2_NATIVE_CORE
+  return false;
+#else
   return true;
+#endif
 }
 
 char* os::reserve_memory_special(size_t bytes, char* addr, bool exec) {
+#ifdef OS2_NATIVE_CORE
+  return NULL;
+#else
 
   const DWORD prot = exec ? PAGE_EXECUTE_READWRITE : PAGE_READWRITE;
 
@@ -3143,15 +4346,21 @@ char* os::reserve_memory_special(size_t bytes, char* addr, bool exec) {
   char * res = (char *)VirtualAlloc(NULL, bytes, flag, prot);
   return res;
 #endif // ifndef __WIN32OS2__
+#endif
 }
 
 bool os::release_memory_special(char* base, size_t bytes) {
+#ifdef OS2_NATIVE_CORE
+  return false;
+#else
   return VirtualFree(base, 0, MEM_RELEASE) != 0;
+#endif
 }
 
 void os::print_statistics() {
 }
 
+#ifndef OS2_NATIVE_CORE
 static bool win32_commit_memory(char* addr, size_t bytes, bool exec) {
   if (bytes == 0) {
     // Don't bother the OS with noops.
@@ -3170,6 +4379,7 @@ static bool win32_commit_memory(char* addr, size_t bytes, bool exec) {
     return result;
   }
 }
+#endif
 
 bool os::commit_memory(char* addr, size_t bytes, bool exec) {
 #if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
@@ -3186,6 +4396,7 @@ bool os::commit_memory(char* addr, size_t size, size_t alignment_hint,
   return commit_memory(addr, size, exec);
 }
 
+#ifndef OS2_NATIVE_CORE
 static bool win32_uncommit_memory(char* addr, size_t bytes) {
   if (bytes == 0) {
     // Don't bother the OS with noops.
@@ -3195,6 +4406,7 @@ static bool win32_uncommit_memory(char* addr, size_t bytes) {
   assert(bytes % os::vm_page_size() == 0, "uncommit in page-sized chunks");
   return VirtualFree(addr, bytes, MEM_DECOMMIT) != 0;
 }
+#endif
 
 bool os::uncommit_memory(char* addr, size_t bytes) {
 #if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
@@ -3215,16 +4427,32 @@ bool os::release_memory(char* addr, size_t bytes) {
 }
 
 bool os::create_stack_guard_pages(char* addr, size_t size) {
+#ifdef OS2_NATIVE_CORE
+  return os::commit_memory(addr, size);
+#else
   return win32_commit_memory(addr, size, false);
+#endif
 }
 
 bool os::remove_stack_guard_pages(char* addr, size_t size) {
+#ifdef OS2_NATIVE_CORE
+  return os::uncommit_memory(addr, size);
+#else
   return win32_uncommit_memory(addr, size);
+#endif
 }
 
 // Set protections specified
 bool os::protect_memory(char* addr, size_t bytes, ProtType prot,
                         bool is_committed) {
+#ifdef OS2_NATIVE_CORE
+  if (prot == MEM_PROT_NONE) {
+    // The reserved heap prefix needs no backing pages. Preserve committed data.
+    return !is_committed && os::uncommit_memory(addr, bytes);
+  }
+  if (!is_committed && !os::commit_memory(addr, bytes, prot == MEM_PROT_RWX)) return false;
+  return os2_protect_region(addr, bytes, prot == MEM_PROT_READ, prot == MEM_PROT_RWX);
+#else
   unsigned int p = 0;
   switch (prot) {
   case MEM_PROT_NONE: p = PAGE_NOACCESS; break;
@@ -3249,16 +4477,52 @@ bool os::protect_memory(char* addr, size_t bytes, ProtType prot,
   // causes the system to raise a STATUS_GUARD_PAGE exception and turn off
   // the guard page status. Guard pages thus act as a one-time access alarm.
   return VirtualProtect(addr, bytes, p, &old_status) != 0;
+#endif
 }
 
 bool os::guard_memory(char* addr, size_t bytes) {
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  JavaThread* thread = os2_guard_thread();
+  if (thread != NULL) {
+    const address yellow = thread->stack_red_zone_base();
+    const size_t yellow_size = thread->stack_yellow_zone_size();
+    const size_t red_size = thread->stack_red_zone_size();
+    if (((address)addr == yellow && bytes == yellow_size) ||
+        ((address)addr == yellow - red_size &&
+         (bytes == red_size || bytes == red_size + yellow_size))) {
+      return os2_protect_stack_guard(addr, bytes, true);
+    }
+  }
+#endif
+#ifdef OS2_NATIVE_CORE
+  return os2_set_stack_pages(addr, bytes, os2_PAG_READ | os2_PAG_WRITE |
+                            os2_PAG_GUARD) == os2_NO_ERROR;
+#else
   DWORD old_status;
   return VirtualProtect(addr, bytes, PAGE_READWRITE | PAGE_GUARD, &old_status) != 0;
+#endif
 }
 
 bool os::unguard_memory(char* addr, size_t bytes) {
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  JavaThread* thread = os2_guard_thread();
+  if (thread != NULL) {
+    const address yellow = thread->stack_red_zone_base();
+    const size_t yellow_size = thread->stack_yellow_zone_size();
+    const size_t red_size = thread->stack_red_zone_size();
+    if (((address)addr == yellow && bytes == yellow_size) ||
+        ((address)addr == yellow - red_size &&
+         (bytes == red_size || bytes == red_size + yellow_size))) {
+      return os2_protect_stack_guard(addr, bytes, false);
+    }
+  }
+#endif
+#ifdef OS2_NATIVE_CORE
+  return os2_set_stack_pages(addr, bytes, os2_PAG_READ | os2_PAG_WRITE) == os2_NO_ERROR;
+#else
   DWORD old_status;
   return VirtualProtect(addr, bytes, PAGE_READWRITE, &old_status) != 0;
+#endif
 }
 
 void os::realign_memory(char *addr, size_t bytes, size_t alignment_hint) { }
@@ -3295,14 +4559,29 @@ char* os::non_memory_address_word() {
 #define SYS_THREAD_ERROR 0xffffffffUL
 
 void os::pd_start_thread(Thread* thread) {
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  NativeThreadStart* launch = native_thread_start(thread->osthread());
+  if (launch != NULL) {
+    ParkEvent* start = launch->start;
+    Atomic::inc_ptr((intptr_t*)&os::win32::_os_thread_count);
+    launch->publish(NativeThreadStart::running);
+    start->unpark();
+    return;
+  }
+#endif
+#ifdef OS2_NATIVE_CORE
+  guarantee(false, "Missing start gate for a native worker");
+#else
   DWORD ret = ResumeThread(thread->osthread()->thread_handle());
   // Returns previous suspend state:
   // 0:  Thread was not suspended
   // 1:  Thread is running now
   // >1: Thread is still suspended.
   assert(ret != SYS_THREAD_ERROR, "StartThread failed"); // should propagate back
+#endif
 }
 
+#ifndef OS2_NATIVE_CORE
 class HighResolutionInterval {
   // The default timer resolution seems to be 10 milliseconds.
   // (Where is this written down?)
@@ -3335,8 +4614,15 @@ public:
     resolution = 0L;
   }
 };
+#endif
 
-static void sleep_noninterruptible(DWORD millis) {
+#ifdef OS2_NATIVE_CORE
+typedef os2_ULONG SleepInterval;
+#else
+typedef DWORD SleepInterval;
+#endif
+
+static void sleep_noninterruptible(SleepInterval millis) {
 #if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
   // Odin's Sleep forwards the interval to DosSleep and discards its result.
   os2_delay(millis);
@@ -3346,7 +4632,7 @@ static void sleep_noninterruptible(DWORD millis) {
 }
 
 int os::sleep(Thread* thread, jlong ms, bool interruptable) {
-  jlong limit = (jlong) MAXDWORD;
+  jlong limit = static_cast<jlong>(static_cast<SleepInterval>(-1));
 #if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
   if (interruptable) --limit; // OS/2 reserves ULONG_MAX for an indefinite wait.
 #endif
@@ -3371,9 +4657,15 @@ int os::sleep(Thread* thread, jlong ms, bool interruptable) {
     // cleared by handle_special_suspend_equivalent_condition() or
     // java_suspend_self() via check_and_wait_while_suspended()
 
+#ifndef OS2_NATIVE_CORE
     HighResolutionInterval *phri=NULL;
-    if(!ForceTimeHighResolution)
+    if (!ForceTimeHighResolution
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+        && !os2_native_thread(osthread)
+#endif
+        )
       phri = new HighResolutionInterval( ms );
+#endif
 #if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
     result = os2_wait_for_interrupt(osthread, (unsigned long)ms);
 #else
@@ -3387,13 +4679,15 @@ int os::sleep(Thread* thread, jlong ms, bool interruptable) {
       result = OS_INTRPT;
     }
 #endif
-    delete phri; //if it is NULL, harmless
+#ifndef OS2_NATIVE_CORE
+    delete phri;
+#endif
 
     // were we externally suspended while we were waiting?
     jt->check_and_wait_while_suspended();
   } else {
     assert(!thread->is_Java_thread(), "must not be java thread");
-    sleep_noninterruptible((DWORD) ms);
+    sleep_noninterruptible((SleepInterval) ms);
     result = OS_TIMEOUT;
   }
   return result;
@@ -3440,32 +4734,55 @@ void os::yield() {  os::NakedYield(); }
 // so we compress Java's ten down to seven.  It would be better
 // if we dynamically adjusted relative priorities.
 
+#ifdef OS2_NATIVE_CORE
+// Internal priority codes used by the existing Java-to-DOS priority policy.
+enum {
+  native_priority_idle = -15,
+  native_priority_lowest = -2,
+  native_priority_below_normal = -1,
+  native_priority_normal = 0,
+  native_priority_above_normal = 1,
+  native_priority_highest = 2,
+  native_priority_time_critical = 15,
+};
+#else
+enum {
+  native_priority_idle = THREAD_PRIORITY_IDLE,
+  native_priority_lowest = THREAD_PRIORITY_LOWEST,
+  native_priority_below_normal = THREAD_PRIORITY_BELOW_NORMAL,
+  native_priority_normal = THREAD_PRIORITY_NORMAL,
+  native_priority_above_normal = THREAD_PRIORITY_ABOVE_NORMAL,
+  native_priority_highest = THREAD_PRIORITY_HIGHEST,
+  native_priority_time_critical = THREAD_PRIORITY_TIME_CRITICAL,
+};
+#endif
+
 int os::java_to_os_priority[MaxPriority + 1] = {
-  THREAD_PRIORITY_IDLE,                         // 0  Entry should never be used
-  THREAD_PRIORITY_LOWEST,                       // 1  MinPriority
-  THREAD_PRIORITY_LOWEST,                       // 2
-  THREAD_PRIORITY_BELOW_NORMAL,                 // 3
-  THREAD_PRIORITY_BELOW_NORMAL,                 // 4
-  THREAD_PRIORITY_NORMAL,                       // 5  NormPriority
-  THREAD_PRIORITY_NORMAL,                       // 6
-  THREAD_PRIORITY_ABOVE_NORMAL,                 // 7
-  THREAD_PRIORITY_ABOVE_NORMAL,                 // 8
-  THREAD_PRIORITY_HIGHEST,                      // 9  NearMaxPriority
-  THREAD_PRIORITY_HIGHEST                       // 10 MaxPriority
+  native_priority_idle,                         // 0  Entry should never be used
+  native_priority_lowest,                       // 1  MinPriority
+  native_priority_lowest,                       // 2
+  native_priority_below_normal,                 // 3
+  native_priority_below_normal,                 // 4
+  native_priority_normal,                       // 5  NormPriority
+  native_priority_normal,                       // 6
+  native_priority_above_normal,                 // 7
+  native_priority_above_normal,                 // 8
+  native_priority_highest,                      // 9  NearMaxPriority
+  native_priority_highest                       // 10 MaxPriority
 };
 
 int prio_policy1[MaxPriority + 1] = {
-  THREAD_PRIORITY_IDLE,                         // 0  Entry should never be used
-  THREAD_PRIORITY_LOWEST,                       // 1  MinPriority
-  THREAD_PRIORITY_LOWEST,                       // 2
-  THREAD_PRIORITY_BELOW_NORMAL,                 // 3
-  THREAD_PRIORITY_BELOW_NORMAL,                 // 4
-  THREAD_PRIORITY_NORMAL,                       // 5  NormPriority
-  THREAD_PRIORITY_ABOVE_NORMAL,                 // 6
-  THREAD_PRIORITY_ABOVE_NORMAL,                 // 7
-  THREAD_PRIORITY_HIGHEST,                      // 8
-  THREAD_PRIORITY_HIGHEST,                      // 9  NearMaxPriority
-  THREAD_PRIORITY_TIME_CRITICAL                 // 10 MaxPriority
+  native_priority_idle,                         // 0  Entry should never be used
+  native_priority_lowest,                       // 1  MinPriority
+  native_priority_lowest,                       // 2
+  native_priority_below_normal,                 // 3
+  native_priority_below_normal,                 // 4
+  native_priority_normal,                       // 5  NormPriority
+  native_priority_above_normal,                 // 6
+  native_priority_above_normal,                 // 7
+  native_priority_highest,                      // 8
+  native_priority_highest,                      // 9  NearMaxPriority
+  native_priority_time_critical                 // 10 MaxPriority
 };
 
 static int prio_init() {
@@ -3481,8 +4798,37 @@ static int prio_init() {
 
 OSReturn os::set_native_priority(Thread* thread, int priority) {
   if (!UseThreadPriorities) return OS_OK;
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  OSThread* osthread = thread->osthread();
+#ifndef OS2_NATIVE_CORE
+  if (os2_native_thread(osthread))
+#endif
+  {
+    // OS/2 priority classes and deltas are ordered independently of Win32.
+    enum { thread_scope = 2, idle_class = 1, regular_class = 2, time_critical_class = 3 };
+    os2_ULONG priority_class = regular_class;
+    long delta = 7;
+    switch (priority) {
+      case native_priority_idle:
+      case native_priority_lowest: priority_class = idle_class; delta = 0; break;
+      case native_priority_below_normal: delta = 0; break;
+      case native_priority_above_normal: delta = 15; break;
+      case native_priority_highest: delta = 31; break;
+      case native_priority_time_critical: priority_class = time_critical_class; delta = 0; break;
+    }
+    const unsigned short saved_fs = os2_enter_native_fs();
+    const os2_APIRET rc = DosSetPriority(thread_scope, priority_class, delta,
+                                       osthread->thread_id());
+    os2_restore_fs(saved_fs);
+    if (rc != os2_NO_ERROR) return OS_ERR;
+    OrderAccess::release_store(osthread->native_thread_priority_addr(), (jint)priority);
+    return OS_OK;
+  }
+#endif
+#ifndef OS2_NATIVE_CORE
   bool ret = SetThreadPriority(thread->osthread()->thread_handle(), priority) != 0;
   return ret ? OS_OK : OS_ERR;
+#endif
 }
 
 OSReturn os::get_native_priority(const Thread* const thread, int* priority_ptr) {
@@ -3490,6 +4836,17 @@ OSReturn os::get_native_priority(const Thread* const thread, int* priority_ptr) 
     *priority_ptr = java_to_os_priority[NormPriority];
     return OS_OK;
   }
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  OSThread* osthread = thread->osthread();
+#ifndef OS2_NATIVE_CORE
+  if (os2_native_thread(osthread))
+#endif
+  {
+    *priority_ptr = OrderAccess::load_acquire(osthread->native_thread_priority_addr());
+    return OS_OK;
+  }
+#endif
+#ifndef OS2_NATIVE_CORE
   int os_prio = GetThreadPriority(thread->osthread()->thread_handle());
   if (os_prio == THREAD_PRIORITY_ERROR_RETURN) {
     assert(false, "GetThreadPriority failed");
@@ -3497,12 +4854,23 @@ OSReturn os::get_native_priority(const Thread* const thread, int* priority_ptr) 
   }
   *priority_ptr = os_prio;
   return OS_OK;
+#endif
 }
 
 
 // Hint to the underlying OS that a task switch would not be good.
 // Void return because it's a hint and can fail.
 void os::hint_no_preempt() {}
+
+#if defined(__WIN32OS2__) && !defined(OS2_NATIVE_CORE)
+bool os2_set_hybrid_event(void* handle) {
+  return SetEvent(handle) != FALSE;
+}
+
+bool os2_reset_hybrid_event(void* handle) {
+  return ResetEvent(handle) != FALSE;
+}
+#endif
 
 void os::interrupt(Thread* thread) {
   assert(!thread->is_Java_thread() || Thread::current() == thread || Threads_lock->owned_by_self(),
@@ -3551,6 +4919,12 @@ bool os::is_interrupted(Thread* thread, bool clear_interrupted) {
 
 // Get's a pc (hint) for a running thread. Currently used only for profiling.
 ExtendedPC os::get_thread_pc(Thread* thread) {
+#ifdef OS2_NATIVE_CORE
+  return ExtendedPC(NULL);
+#else
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  if (os2_native_core_build || os2_native_thread(thread->osthread())) return ExtendedPC(NULL);
+#endif
   CONTEXT context;
   context.ContextFlags = CONTEXT_CONTROL;
   HANDLE handle = thread->osthread()->thread_handle();
@@ -3568,10 +4942,23 @@ ExtendedPC os::get_thread_pc(Thread* thread) {
     return ExtendedPC(NULL);
   }
 #endif
+#endif
 }
 
-// GetCurrentThreadId() returns DWORD
-intx os::current_thread_id()          { return GetCurrentThreadId(); }
+intx os::current_thread_id() {
+#ifdef OS2_NATIVE_CORE
+  os2_PTIB tib = os2_current_tib();
+  return tib != NULL && tib->tib_ptib2 != NULL ? tib->tib_ptib2->tib2_ultid : 0;
+#else
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  if (use_native_java_threads) {
+    os2_PTIB tib = os2_current_tib();
+    return tib != NULL && tib->tib_ptib2 != NULL ? tib->tib_ptib2->tib2_ultid : 0;
+  }
+#endif
+  return GetCurrentThreadId();
+#endif
+}
 
 static int _initial_pid = 0;
 
@@ -3596,6 +4983,28 @@ bool   os::win32::_is_windows_2003    = false;
 
 
 void os::win32::initialize_system_info() {
+#ifdef OS2_NATIVE_CORE
+  os2_ULONG page_size;
+  guarantee(query_os2_system_info(os2_QSV_PAGE_SIZE, os2_QSV_PAGE_SIZE, &page_size) &&
+            page_size != 0, "Could not query the OS/2 page size");
+  _vm_page_size = page_size;
+  // Keep the fixed-address reservation and archive alignment used by OS/2 Core.
+  _vm_allocation_granularity = 64 * K;
+  // The SMP extension to DosQuerySysInfo uses index 26 for QSV_NUMPROCESSORS.
+  const os2_ULONG processor_index = 26;
+  os2_ULONG processors;
+  if (!query_os2_system_info(processor_index, processor_index, &processors) ||
+      processors == 0 || processors > INT_MAX) {
+    processors = 1;
+  }
+  set_processor_count((int)processors);
+  os2_ULONG physical;
+  guarantee(query_os2_system_info(os2_QSV_TOTPHYSMEM, os2_QSV_TOTPHYSMEM, &physical) &&
+            physical != 0, "Could not query OS/2 physical memory");
+  _physical_memory = physical;
+  // The shared x86 backend uses this flag to select guarded stacks.
+  _is_nt = true;
+#else
   SYSTEM_INFO si;
   GetSystemInfo(&si);
   _vm_page_size    = si.dwPageSize;
@@ -3636,8 +5045,16 @@ void os::win32::initialize_system_info() {
       break;
     default: fatal("Unknown platform");
   }
+#endif
 
-  _default_stack_size = os::current_stack_size();
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  address stack_base = NULL;
+  if (!use_native_java_threads ||
+      !os2_attached_stack_bounds(stack_base, _default_stack_size))
+#endif
+  {
+    _default_stack_size = os::current_stack_size();
+  }
   assert(_default_stack_size > (size_t) _vm_page_size, "invalid stack size");
   assert((_default_stack_size & (_vm_page_size - 1)) == 0,
     "stack size not a multiple of page size");
@@ -3667,9 +5084,16 @@ void os::win32::setmode_streams() {
 
 
 int os::message_box(const char* title, const char* message) {
+#ifdef OS2_NATIVE_CORE
+  fdStream err(defaultStream::error_fd());
+  err.print_raw_cr(title);
+  err.print_raw_cr(message);
+  return 0;
+#else
   int result = MessageBox(NULL, message, title,
                           MB_YESNO | MB_ICONERROR | MB_SYSTEMMODAL | MB_DEFAULT_DESKTOP_ONLY);
   return result == IDYES;
+#endif
 }
 
 #if !defined(__WIN32OS2__) || defined(COMPILER1) || defined(COMPILER2)
@@ -3731,9 +5155,19 @@ void os::init(void) {
 
   init_random(1234567);
 
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2) && !defined(OS2_NATIVE_CORE)
+  const char* worker_option = ::getenv("OPENJDK_OS2_NATIVE_JAVA_THREADS");
+  use_native_java_threads = worker_option != NULL && strcmp(worker_option, "1") == 0;
+#endif
   win32::initialize_system_info();
   win32::setmode_streams();
   init_page_sizes((size_t) win32::vm_page_size());
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  if (os2_guard_thread_slot == -1) {
+    os2_guard_thread_slot = os::allocate_thread_local_storage();
+  }
+  os::thread_local_storage_at_put(os2_guard_thread_slot, &os2_vm_creator_marker);
+#endif
 
   // For better scalability on MP systems (must be called after initialize_system_info)
 #ifndef PRODUCT
@@ -3745,13 +5179,21 @@ void os::init(void) {
   FLAG_SET_ERGO(bool, UseLargePagesIndividualAllocation,
     os::win32::is_windows_2003());
 
+#ifndef OS2_NATIVE_CORE
   // Initialize main_process and main_thread
-  main_process = GetCurrentProcess();  // Remember main_process is a pseudo handle
-  if (!DuplicateHandle(main_process, GetCurrentThread(), main_process,
-                       &main_thread, THREAD_ALL_ACCESS, false, 0)) {
-    fatal("DuplicateHandle failed\n");
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  if (!use_native_java_threads)
+#endif
+  {
+    main_process = GetCurrentProcess();
+    if (!DuplicateHandle(main_process, GetCurrentThread(), main_process,
+                         &main_thread, THREAD_ALL_ACCESS, false, 0)) {
+      fatal("DuplicateHandle failed\n");
+    }
+    main_thread_id = (int) GetCurrentThreadId();
   }
-  main_thread_id = (int) GetCurrentThreadId();
+#endif
+
 
 #ifdef __WIN32OS2__
   // The mprotect-based memory barrier technique seems be very unstable under
@@ -3771,7 +5213,27 @@ extern "C" {
 
 // this is called _after_ the global arguments have been parsed
 jint os::init_2(void) {
+#ifdef OS2_NATIVE_CORE
+  // The native profile uses the same fence for local transitions and safepoints.
+  if (!UseMembar) {
+    warning("OS/2 native Core requires UseMembar");
+    return JNI_EINVAL;
+  }
+  if (StartAttachListener) {
+    warning("The diagnostic Attach Listener is unavailable in OS/2 native Core");
+  }
+  DisableAttachMechanism = true;
+  if (ForceTimeHighResolution) {
+    warning("ForceTimeHighResolution is unavailable in OS/2 native Core");
+  }
+#endif
   // Allocate a single page and mark it as readable for safepoint polling
+#ifdef OS2_NATIVE_CORE
+  address polling_page = (address)os::reserve_memory(os::vm_allocation_granularity());
+  guarantee(polling_page != NULL, "Could not reserve the OS/2 polling page");
+  os::set_polling_page(polling_page);
+  os::make_polling_page_readable();
+#else
   address polling_page = (address)VirtualAlloc(NULL, os::vm_page_size(), MEM_RESERVE, PAGE_READONLY);
   guarantee( polling_page != NULL, "Reserve Failed for polling page");
 
@@ -3779,12 +5241,14 @@ jint os::init_2(void) {
   guarantee( return_page != NULL, "Commit Failed for polling page");
 
   os::set_polling_page( polling_page );
+#endif
 
 #ifndef PRODUCT
   if( Verbose && PrintMiscellaneous )
     tty->print("[SafePoint Polling address: " INTPTR_FORMAT "]\n", (intptr_t)polling_page);
 #endif
 
+#ifndef OS2_NATIVE_CORE
   if (!UseMembar) {
     address mem_serialize_page = (address)VirtualAlloc(NULL, os::vm_page_size(), MEM_RESERVE, PAGE_READWRITE);
     guarantee( mem_serialize_page != NULL, "Reserve Failed for memory serialize page");
@@ -3799,6 +5263,7 @@ jint os::init_2(void) {
       tty->print("[Memory Serialize  Page address: " INTPTR_FORMAT "]\n", (intptr_t)mem_serialize_page);
 #endif
 }
+#endif
 
   FLAG_SET_DEFAULT(UseLargePages, os::large_page_init());
 
@@ -3928,16 +5393,30 @@ void os::init_3(void) {
 
 // Mark the polling page as unreadable
 void os::make_polling_page_unreadable(void) {
+#ifdef OS2_NATIVE_CORE
+  // Polls only need an address that faults. The page contains no live data.
+  guarantee(os::uncommit_memory((char*)_polling_page, os::vm_page_size()),
+            "Could not disable the OS/2 polling page");
+#else
   DWORD old_status;
   if( !VirtualProtect((char *)_polling_page, os::vm_page_size(), PAGE_NOACCESS, &old_status) )
     fatal("Could not disable polling page");
+#endif
 };
 
 // Mark the polling page as readable
 void os::make_polling_page_readable(void) {
+#ifdef OS2_NATIVE_CORE
+  char* page = (char*)_polling_page;
+  const size_t bytes = os::vm_page_size();
+  guarantee(os::commit_memory(page, bytes) &&
+            os2_protect_region(page, bytes, true, false),
+            "Could not enable the OS/2 polling page");
+#else
   DWORD old_status;
   if( !VirtualProtect((char *)_polling_page, os::vm_page_size(), PAGE_READONLY, &old_status) )
     fatal("Could not enable polling page");
+#endif
 };
 
 
@@ -3949,6 +5428,24 @@ int os::stat(const char *path, struct stat *sbuf) {
   }
   os::native_path(strcpy(pathbuf, path));
   int ret = ::stat(pathbuf, sbuf);
+#ifdef OS2_NATIVE_CORE
+  if (ret == 0 && sbuf != NULL && UseUTCFileTimestamp) {
+    // kLIBC interprets the filesystem's civil time using the process TZ.
+    // Encode that civil time on the UTC scale for archive comparisons.
+    struct tm local, utc;
+    const time_t stamp = sbuf->st_mtime;
+    if (localtime_r(&stamp, &local) != NULL && gmtime_r(&stamp, &utc) != NULL) {
+      const int days = local.tm_year > utc.tm_year ? 1 :
+                       local.tm_year < utc.tm_year ? -1 :
+                       local.tm_yday - utc.tm_yday;
+      const jlong normalized = (jlong)stamp + days * 86400 +
+          (local.tm_hour - utc.tm_hour) * 3600 +
+          (local.tm_min - utc.tm_min) * 60 + local.tm_sec - utc.tm_sec;
+      const time_t adjusted = (time_t)normalized;
+      if ((jlong)adjusted == normalized) sbuf->st_mtime = adjusted;
+    }
+  }
+#else
   if (sbuf != NULL && UseUTCFileTimestamp) {
     // Fix for 6539723.  st_mtime returned from stat() is dependent on
     // the system timezone and so can return different values for the
@@ -3975,6 +5472,7 @@ int os::stat(const char *path, struct stat *sbuf) {
       (tzid == TIME_ZONE_ID_DAYLIGHT) ?  tz.DaylightBias : tz.StandardBias;
     sbuf->st_mtime += (tz.Bias + daylightBias) * 60;
   }
+#endif
   return ret;
 }
 
@@ -4006,6 +5504,12 @@ jlong os::current_thread_cpu_time(bool user_sys_cpu_time) {
 }
 
 jlong os::thread_cpu_time(Thread* thread, bool user_sys_cpu_time) {
+#ifdef OS2_NATIVE_CORE
+  return -1;
+#else
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  if (os2_native_core_build || os2_native_thread(thread->osthread())) return -1;
+#endif
   // This code is copy from clasic VM -> hpi::sysThreadCPUTime
   // If this function changes, os::is_thread_cpu_time_supported() should too
   if (os::win32::is_nt()) {
@@ -4026,6 +5530,7 @@ jlong os::thread_cpu_time(Thread* thread, bool user_sys_cpu_time) {
   } else {
     return (jlong) timeGetTime() * 1000000;
   }
+#endif
 }
 
 void os::current_thread_cpu_time_info(jvmtiTimerInfo *info_ptr) {
@@ -4043,6 +5548,9 @@ void os::thread_cpu_time_info(jvmtiTimerInfo *info_ptr) {
 }
 
 bool os::is_thread_cpu_time_supported() {
+#ifdef OS2_NATIVE_CORE
+  return false;
+#else
   // see os::thread_cpu_time
   if (os::win32::is_nt()) {
     FILETIME CreationTime;
@@ -4058,6 +5566,7 @@ bool os::is_thread_cpu_time_supported() {
   } else {
     return false;
   }
+#endif
 }
 
 // Windows does't provide a loadavg primitive so this is stubbed out for now.
@@ -4106,6 +5615,7 @@ int os::open(const char *path, int oflag, int mode) {
 }
 
 // Is a (classpath) directory empty?
+#ifndef OS2_NATIVE_CORE
 bool os::dir_is_empty(const char* path) {
   WIN32_FIND_DATA fd;
   HANDLE f = FindFirstFile(path, &fd);
@@ -4115,6 +5625,7 @@ bool os::dir_is_empty(const char* path) {
   FindClose(f);
   return false;
 }
+#endif
 
 // create binary file, rewriting existing file if required
 int os::create_binary_file(const char* path, bool rewrite_existing) {
@@ -4127,12 +5638,12 @@ int os::create_binary_file(const char* path, bool rewrite_existing) {
 
 // return current position of file pointer
 jlong os::current_file_offset(int fd) {
-  return (jlong)::_lseeki64(fd, (__int64)0L, SEEK_CUR);
+  return (jlong)::_lseeki64(fd, 0, SEEK_CUR);
 }
 
 // move file pointer to the specified offset
 jlong os::seek_to_file_offset(int fd, jlong offset) {
-  return (jlong)::_lseeki64(fd, (__int64)offset, SEEK_SET);
+  return (jlong)::_lseeki64(fd, offset, SEEK_SET);
 }
 
 
@@ -4142,6 +5653,36 @@ jlong os::lseek(int fd, jlong offset, int whence) {
 
 // This method is a slightly reworked copy of JDK's sysNativePath
 // from src/windows/hpi/src/path_md.c
+
+class PathLeadBytes {
+#ifdef OS2_NATIVE_CORE
+  unsigned char _ranges[12];
+  bool _valid;
+
+ public:
+  PathLeadBytes() {
+    os2_COUNTRYCODE locale = {0, 0};
+    memset(_ranges, 0, sizeof(_ranges));
+    const unsigned short saved_fs = os2_enter_native_fs();
+    const os2_APIRET rc = DosQueryDBCSEnv(sizeof(_ranges), &locale, (char*)_ranges);
+    os2_restore_fs(saved_fs);
+    _valid = rc == os2_NO_ERROR;
+  }
+
+  bool valid() const { return _valid; }
+
+  bool contains(unsigned char ch) const {
+    for (size_t i = 0; i < sizeof(_ranges) && _ranges[i] != 0; i += 2) {
+      if (ch >= _ranges[i] && ch <= _ranges[i + 1]) return true;
+    }
+    return false;
+  }
+#else
+ public:
+  bool valid() const { return true; }
+  bool contains(unsigned char ch) const { return ::IsDBCSLeadByte(ch) != 0; }
+#endif
+};
 
 /* Convert a pathname to native format.  On win32, this involves forcing all
    separators to be '\\' rather than '/' (both are legal inputs, but Win95
@@ -4154,15 +5695,15 @@ jlong os::lseek(int fd, jlong offset, int whence) {
    longer than the original.  There is no error return; this operation always
    succeeds. */
 char * os::native_path(char *path) {
+  const PathLeadBytes lead = PathLeadBytes();
+  if (!lead.valid()) return path;
   char *src = path, *dst = path, *end = path;
   char *colon = NULL;           /* If a drive specifier is found, this will
                                         point to the colon following the drive
                                         letter */
 
   /* Assumption: '/', '\\', ':', and drive letters are never lead bytes */
-  assert(((!::IsDBCSLeadByte('/'))
-    && (!::IsDBCSLeadByte('\\'))
-    && (!::IsDBCSLeadByte(':'))),
+  assert(!lead.contains('/') && !lead.contains('\\') && !lead.contains(':'),
     "Illegal lead byte");
 
   /* Check for leading separators */
@@ -4171,7 +5712,7 @@ char * os::native_path(char *path) {
     src++;
   }
 
-  if (::isalpha(*src) && !::IsDBCSLeadByte(*src) && src[1] == ':') {
+  if (::isalpha((unsigned char)*src) && !lead.contains(*src) && src[1] == ':') {
     /* Remove leading separators if followed by drive specifier.  This
       hack is necessary to support file URLs containing drive
       specifiers (e.g., "file://c:/path").  As a side effect,
@@ -4224,7 +5765,7 @@ char * os::native_path(char *path) {
       }
       end = dst;
     } else {
-      if (::IsDBCSLeadByte(*src)) { /* Copy a double-byte character */
+      if (lead.contains(*src)) { /* Copy a double-byte character */
         *dst++ = *src++;
         if (*src) *dst++ = *src++;
         end = dst;
@@ -4299,8 +5840,10 @@ int os::fsync(int fd) {
 #endif /* __EMX__ */
 }
 
+#ifndef OS2_NATIVE_CORE
 static int nonSeekAvailable(int, long *);
 static int stdinAvailable(int, long *);
+#endif
 
 #ifndef S_ISCHR
 #define S_ISCHR(mode)   (((mode) & _S_IFCHR) == _S_IFCHR)
@@ -4313,6 +5856,19 @@ static int stdinAvailable(int, long *);
 // from src/windows/hpi/src/sys_api_md.c
 
 int os::available(int fd, jlong *bytes) {
+#ifdef OS2_NATIVE_CORE
+  struct stat info;
+  if (::fstat(fd, &info) != 0) return FALSE;
+  *bytes = 0;
+  if (S_ISREG(info.st_mode)) {
+    const jlong position = os::current_file_offset(fd);
+    if (position < 0) return FALSE;
+    if (position < info.st_size) *bytes = info.st_size - position;
+  }
+  // A console or unnamed pipe may have data, but the OS/2 interfaces do
+  // not provide a reliable nonblocking byte count for these descriptors.
+  return TRUE;
+#else
   jlong cur, end;
   struct _stati64 stbuf64;
 
@@ -4341,8 +5897,10 @@ int os::available(int fd, jlong *bytes) {
   } else {
     return FALSE;
   }
+#endif
 }
 
+#ifndef OS2_NATIVE_CORE
 // This code is a copy of JDK's nonSeekAvailable
 // from src/windows/hpi/src/sys_api_md.c
 
@@ -4452,11 +6010,18 @@ static int stdinAvailable(int fd, long *pbytes) {
   *pbytes = (long) actualLength;
   return TRUE;
 }
+#endif
 
 // Map a block of memory.
 char* os::map_memory(int fd, const char* file_name, size_t file_offset,
                      char *addr, size_t bytes, bool read_only,
                      bool allow_exec) {
+#ifdef OS2_NATIVE_CORE
+  const unsigned short saved_fs = os2_enter_native_fs();
+  char* base = os2_load_archive_region(fd, file_offset, addr, bytes, read_only, allow_exec);
+  os2_restore_fs(saved_fs);
+  return base;
+#else
   HANDLE hFile;
   char* base;
 
@@ -4570,6 +6135,7 @@ char* os::map_memory(int fd, const char* file_name, size_t file_offset,
   }
 
   return base;
+#endif
 }
 
 
@@ -4577,6 +6143,13 @@ char* os::map_memory(int fd, const char* file_name, size_t file_offset,
 char* os::remap_memory(int fd, const char* file_name, size_t file_offset,
                        char *addr, size_t bytes, bool read_only,
                        bool allow_exec) {
+#ifdef OS2_NATIVE_CORE
+  const unsigned short saved_fs = os2_enter_native_fs();
+  const bool protected_region = os2_protect_region(addr, bytes, read_only, allow_exec);
+  os2_restore_fs(saved_fs);
+  if (!protected_region) errno = EACCES;
+  return protected_region ? addr : NULL;
+#else
   // This OS does not allow existing memory maps to be remapped so we
   // have to unmap the memory before we remap it.
   if (!os::unmap_memory(addr, bytes)) {
@@ -4589,13 +6162,18 @@ char* os::remap_memory(int fd, const char* file_name, size_t file_offset,
 
   return os::map_memory(fd, file_name, file_offset, addr, bytes, read_only,
                         allow_exec);
+#endif
 }
 
 
 #if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
 bool os2_unmap_archive_region(char* base, size_t bytes, bool executable) {
+#ifdef OS2_NATIVE_CORE
+  return os::unmap_memory(base, bytes);
+#else
   return executable ? VirtualFree(base, 0, MEM_RELEASE) != 0
                     : os::unmap_memory(base, bytes);
+#endif
 }
 #endif
 
@@ -4603,6 +6181,9 @@ bool os2_unmap_archive_region(char* base, size_t bytes, bool executable) {
 // Returns true=success, otherwise false.
 
 bool os::unmap_memory(char* addr, size_t bytes) {
+#ifdef OS2_NATIVE_CORE
+  return os::release_memory(addr, bytes);
+#else
   BOOL result = UnmapViewOfFile(addr);
   if (result == 0) {
     if (PrintMiscellaneous && Verbose) {
@@ -4612,6 +6193,7 @@ bool os::unmap_memory(char* addr, size_t bytes) {
     return false;
   }
   return true;
+#endif
 }
 
 void os::pause() {
@@ -4685,6 +6267,26 @@ void os::pause() {
 //
 // Another possible encoding of _Event would be
 // with explicit "PARKED" and "SIGNALED" bits.
+
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+#include "os2_park_event.hpp"
+
+os::PlatformEvent::PlatformEvent() : _Event(0), _ParkHandle(os2_create_park_event()) {}
+
+int os::PlatformEvent::park(jlong millis) {
+  guarantee(millis > 0, "Invalid PlatformEvent timeout");
+  return os2_park(_ParkHandle, &_Event, millis) ? OS_OK : OS_TIMEOUT;
+}
+
+void os::PlatformEvent::park() {
+  os2_park(_ParkHandle, &_Event, -1);
+}
+
+void os::PlatformEvent::unpark() {
+  os2_unpark(_ParkHandle, &_Event);
+}
+
+#else
 
 int os::PlatformEvent::park (jlong Millis) {
     guarantee (_ParkHandle != NULL , "Invariant") ;
@@ -4794,8 +6396,57 @@ void os::PlatformEvent::unpark() {
 }
 
 
+#endif
+
 // JSR166
 // -------------------------------------------------------
+
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+
+os::PlatformParker::PlatformParker() : _ParkEvent(os2_create_park_event()), _ParkPermit(0) {}
+
+void Parker::park(bool is_absolute, jlong time) {
+  if (time < 0) {
+    return;
+  }
+
+  jlong millis;
+  if (is_absolute) {
+    const jlong now = os::javaTimeMillis();
+    if (time <= now) {
+      return;
+    }
+    const julong delta = (julong)time - (julong)now;
+    millis = delta > (julong)max_jlong ? max_jlong : (jlong)delta;
+  } else if (time == 0) {
+    millis = -1;
+  } else {
+    millis = MAX2((jlong)1, time / 1000000);
+  }
+
+  JavaThread* thread = JavaThread::current();
+  if (Thread::is_interrupted(thread, false)) {
+    os2_consume_park_permit(&_ParkPermit);
+    return;
+  }
+  if (os2_consume_park_permit(&_ParkPermit)) {
+    return;
+  }
+
+  ThreadBlockInVM tbivm(thread);
+  OSThreadWaitState osts(thread->osthread(), false /* not Object.wait() */);
+  thread->set_suspend_equivalent();
+  os2_park(_ParkEvent, &_ParkPermit, millis);
+  if (thread->handle_special_suspend_equivalent_condition()) {
+    thread->java_suspend_self();
+  }
+}
+
+void Parker::unpark() {
+  os2_unpark(_ParkEvent, &_ParkPermit);
+}
+
+#else
 
 /*
  * The Windows implementation of Park is very straightforward: Basic
@@ -4855,9 +6506,36 @@ void Parker::unpark() {
   SetEvent(_ParkEvent);
 }
 
+#endif
+
 // Run the specified command in a separate process. Return its exit value,
 // or -1 on failure (e.g. can't create a new process).
 int os::fork_and_exec(char* cmd) {
+#ifdef OS2_NATIVE_CORE
+  const char* shell = ::getenv("COMSPEC");
+  if (shell == NULL || *shell == '\0') shell = "CMD.EXE";
+  const size_t shell_len = strlen(shell);
+  const size_t cmd_len = strlen(cmd);
+  if (shell_len >= MAX_PATH || cmd_len >= O_BUFLEN) return -1;
+
+  // CMD.EXE receives a double-null-terminated list containing its name and tail.
+  // Error callbacks can run at a safepoint or during fatal reporting.
+  char args[MAX_PATH + O_BUFLEN + sizeof("/c ")];
+  memcpy(args, shell, shell_len + 1);
+  char* tail = args + shell_len + 1;
+  memcpy(tail, "/c ", 3);
+  memcpy(tail + 3, cmd, cmd_len + 1);
+  tail[cmd_len + 4] = '\0';
+
+  char failure[MAX_PATH];
+  os2_RESULTCODES child;
+  const unsigned short saved_fs = os2_enter_native_fs();
+  const os2_APIRET rc = DosExecPgm(failure, sizeof(failure), EXEC_SYNC,
+                                  args, NULL, &child, shell);
+  os2_restore_fs(saved_fs);
+  return rc == os2_NO_ERROR && child.codeTerminate == TC_EXIT
+      ? (int)child.codeResult : -1;
+#else
   STARTUPINFO si;
   PROCESS_INFORMATION pi;
 
@@ -4890,6 +6568,7 @@ int os::fork_and_exec(char* cmd) {
   } else {
     return -1;
   }
+#endif
 }
 
 //--------------------------------------------------------------------------------------------------
@@ -4900,6 +6579,17 @@ static int mallocDebugCounter = 0;
 bool os::check_heap(bool force) {
   if (++mallocDebugCounter < MallocVerifyStart && !force) return true;
   if (++mallocDebugIntervalCounter >= MallocVerifyInterval || force) {
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+    if (use_native_java_threads) {
+      const int status = _heapchk();
+      if (status != _HEAPOK && status != _HEAPEMPTY) {
+        fatal(err_msg("kLIBC heap check failed with status %d", status));
+      }
+      mallocDebugIntervalCounter = 0;
+      return true;
+    }
+#endif
+#ifndef OS2_NATIVE_CORE
     // Note: HeapValidate executes two hardware breakpoints when it finds something
     // wrong; at these points, eax contains the address of the offending block (I think).
     // To get to the exlicit error message(s) below, just continue twice.
@@ -4921,6 +6611,8 @@ bool os::check_heap(bool force) {
       }
       HeapUnlock(heap);
     }
+#endif
+
     mallocDebugIntervalCounter = 0;
   }
   return true;
@@ -4932,6 +6624,7 @@ bool os::find(address addr, outputStream* st) {
   return false;
 }
 
+#ifndef OS2_NATIVE_CORE
 LONG WINAPI os::win32::serialize_fault_filter(struct _EXCEPTION_POINTERS* e) {
   DWORD exception_code = e->ExceptionRecord->ExceptionCode;
 
@@ -4949,9 +6642,25 @@ LONG WINAPI os::win32::serialize_fault_filter(struct _EXCEPTION_POINTERS* e) {
 
   return EXCEPTION_CONTINUE_SEARCH;
 }
+#endif
+
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+void InterfaceSupport::os2_serialize_memory(JavaThread* thread) {
+#ifdef OS2_NATIVE_CORE
+  OrderAccess::fence();
+#else
+  __try {
+    os::write_memory_serialize_page(thread);
+  } __except (os::win32::serialize_fault_filter(
+      (_EXCEPTION_POINTERS*)_exception_info())) {
+  }
+#endif
+}
+#endif
 
 static int getLastErrorString(char *buf, size_t len)
 {
+#ifndef OS2_NATIVE_CORE
     long errval;
 
     if ((errval = GetLastError()) != 0)
@@ -4975,6 +6684,8 @@ static int getLastErrorString(char *buf, size_t len)
       return (int)n;
     }
 
+#endif
+
     if (errno != 0)
     {
       /* C runtime error that has no corresponding DOS error code */
@@ -4995,6 +6706,12 @@ bool os::is_headless_jre() { return false; }
 // OS_SocketInterface
 // Not used on Windows
 
+#ifdef OS2_NATIVE_CORE
+// The Windows diagnostic network stream has no OS/2 console transport.
+struct hostent* os::get_host_by_name(char* name) {
+  return NULL;
+}
+#else
 // OS_SocketInterface
 typedef struct hostent * (PASCAL FAR *ws2_ifn_ptr_t)(...);
 ws2_ifn_ptr_t *get_host_by_name_fn = NULL;
@@ -5058,6 +6775,7 @@ struct hostent*  os::get_host_by_name(char* name) {
     "sockfnptrs is not initialized or pointer to gethostbyname function is NULL");
   return (*get_host_by_name_fn)(name);
 }
+#endif
 
 
 int os::socket_close(int fd) {

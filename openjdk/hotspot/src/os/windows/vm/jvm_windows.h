@@ -30,7 +30,9 @@
  * JNI conversion, which should be sorted out later.
  */
 
+#ifndef OS2_NATIVE_CORE
 #include <windows.h>
+#endif
 // #include <windef.h>
 // #include <winbase.h>
 
@@ -47,6 +49,14 @@
 #define JNI_LIB_PREFIX ""
 #define JNI_LIB_SUFFIX ".dll"
 
+#include <stdlib.h>
+
+#ifdef OS2_NATIVE_CORE
+struct dirent {
+    char d_name[_MAX_PATH];
+};
+typedef struct OS2Directory DIR;
+#else
 struct dirent {
     char d_name[MAX_PATH];
 };
@@ -57,8 +67,7 @@ typedef struct {
     HANDLE handle;
     WIN32_FIND_DATA find_data;
 } DIR;
-
-#include <stdlib.h>
+#endif
 
 #define JVM_MAXPATHLEN _MAX_PATH
 

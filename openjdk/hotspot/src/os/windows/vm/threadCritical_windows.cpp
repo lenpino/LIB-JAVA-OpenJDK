@@ -22,17 +22,94 @@
  *
  */
 
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+#define INCL_DOSERRORS
+#define INCL_DOSSEMAPHORES
+namespace os2_native {
+#include <os2.h>
+static const ULONG indefinite_wait = SEM_INDEFINITE_WAIT;
+}
+#include "os2_fs.hpp"
+#else
+#include <windows.h>
+#include <winbase.h>
+#endif
+
 #include "precompiled.hpp"
 #include "runtime/threadCritical.hpp"
 #include "thread_windows.inline.hpp"
 
-// OS-includes here
-# include <windows.h>
-# include <winbase.h>
-
 //
 // See threadCritical.hpp for details of this class.
 //
+
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+
+static volatile os2_native::HMTX critical_mutex = 0;
+
+static void close_critical_mutex(os2_native::HMTX mutex) {
+  const os2_native::USHORT saved_fs = os2_enter_native_fs();
+  const os2_native::APIRET rc = os2_native::DosCloseMutexSem(mutex);
+  os2_restore_fs(saved_fs);
+  guarantee(rc == NO_ERROR, "Could not close ThreadCritical mutex");
+}
+
+static os2_native::HMTX create_critical_mutex() {
+  os2_native::HMTX mutex;
+  const os2_native::USHORT saved_fs = os2_enter_native_fs();
+  const os2_native::APIRET rc = os2_native::DosCreateMutexSem(NULL, &mutex, 0, FALSE);
+  os2_restore_fs(saved_fs);
+  guarantee(rc == NO_ERROR, "Could not create ThreadCritical mutex");
+
+  // ThreadCritical can run before VM initialization. Publish one handle
+  // even if several early callers create a mutex concurrently.
+  const os2_native::HMTX existing = __sync_val_compare_and_swap(&critical_mutex, 0, mutex);
+  if (existing != 0) {
+    close_critical_mutex(mutex);
+    return existing;
+  }
+  return mutex;
+}
+
+void ThreadCritical::initialize() {
+}
+
+void ThreadCritical::release() {
+  // This hook requires quiescence. Shutdown normally leaves the mutex
+  // available to late users and lets the process reclaim it.
+  const os2_native::HMTX mutex = critical_mutex;
+  if (mutex != 0) {
+    close_critical_mutex(mutex);
+    critical_mutex = 0;
+  }
+}
+
+ThreadCritical::ThreadCritical() {
+  os2_native::HMTX mutex = critical_mutex;
+  if (mutex == 0) {
+    mutex = create_critical_mutex();
+  }
+
+  const os2_native::USHORT saved_fs = os2_enter_native_fs();
+  os2_native::APIRET rc;
+  do {
+    rc = os2_native::DosRequestMutexSem(mutex, os2_native::indefinite_wait);
+  } while (rc == ERROR_INTERRUPT);
+  os2_restore_fs(saved_fs);
+  guarantee(rc == NO_ERROR, "Could not acquire ThreadCritical mutex");
+  // Order protected data even before HotSpot has initialized its CPU count.
+  __sync_synchronize();
+}
+
+ThreadCritical::~ThreadCritical() {
+  __sync_synchronize();
+  const os2_native::USHORT saved_fs = os2_enter_native_fs();
+  const os2_native::APIRET rc = os2_native::DosReleaseMutexSem(critical_mutex);
+  os2_restore_fs(saved_fs);
+  guarantee(rc == NO_ERROR, "Could not release ThreadCritical mutex");
+}
+
+#else
 
 static bool initialized = false;
 static volatile jint lock_count = -1;
@@ -105,3 +182,5 @@ ThreadCritical::~ThreadCritical() {
     lock_count--;
   }
 }
+
+#endif

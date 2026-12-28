@@ -834,6 +834,9 @@ class JavaThread: public Thread {
  private:
 
   StackGuardState        _stack_guard_state;
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  unsigned long          _jni_stack_guard_restore;
+#endif
 
   // Compiler exception handling (NOTE: The _exception_oop is *NOT* the same as _pending_exception. It is
   // used to temp. parsing values into and out of the runtime system during exception handling for compiled
@@ -891,7 +894,11 @@ class JavaThread: public Thread {
  public:
   // Constructor
   JavaThread(bool is_attaching = false); // for main thread and JNI attached threads
-  JavaThread(ThreadFunction entry_point, size_t stack_size = 0);
+  JavaThread(ThreadFunction entry_point, size_t stack_size = 0
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+             , bool native_java_worker = false
+#endif
+             );
   ~JavaThread();
 
 #ifdef ASSERT
@@ -1210,6 +1217,9 @@ class JavaThread: public Thread {
 
   void create_stack_guard_pages();
   void remove_stack_guard_pages();
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  bool create_jni_stack_guard_pages();
+#endif
 
   void enable_stack_yellow_zone();
   void disable_stack_yellow_zone();

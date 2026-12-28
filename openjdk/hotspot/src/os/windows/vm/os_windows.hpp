@@ -73,12 +73,22 @@ class win32 {
   // Returns the size in bytes of memory blocks which can be allocated.
   static int vm_allocation_granularity() { return _vm_allocation_granularity; }
 
+#ifndef OS2_NATIVE_CORE
   // Read the headers for the executable that started the current process into
   // the structure passed in (see winnt.h).
   static void read_executable_headers(PIMAGE_NT_HEADERS);
+#endif
 
   // Default stack size for the current process.
   static size_t default_stack_size() { return _default_stack_size; }
+
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+  static bool create_jni_stack_guards(char* base, size_t bytes, unsigned long& restore);
+  static bool remove_jni_stack_guards(char* base, size_t bytes, unsigned long restore);
+  static bool native_java_threads_enabled();
+  static bool create_native_java_thread(JavaThread* thread, size_t stack_size);
+  static void cancel_native_java_thread(JavaThread* thread);
+#endif
 
 #ifndef _WIN64
   // A wrapper to install a structured exception handler for fast JNI accesors.
@@ -86,24 +96,35 @@ class win32 {
 #endif
 
   // filter function to ignore faults on serializations page
+#ifndef OS2_NATIVE_CORE
   static LONG WINAPI serialize_fault_filter(struct _EXCEPTION_POINTERS* e);
+#endif
 };
 
 class PlatformEvent : public CHeapObj {
   private:
     double CachePad [4] ;   // increase odds that _Event is sole occupant of cache line
     volatile int _Event ;
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+    unsigned long _ParkHandle;
+#else
     HANDLE _ParkHandle ;
+#endif
 
   public:       // TODO-FIXME: make dtor private
     ~PlatformEvent() { guarantee (0, "invariant") ; }
 
   public:
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+    PlatformEvent();
+#else
     PlatformEvent() {
       _Event   = 0 ;
       _ParkHandle = CreateEvent (NULL, false, false, NULL) ;
       guarantee (_ParkHandle != NULL, "invariant") ;
     }
+
+#endif
 
     // Exercise caution using reset() and fired() - they may require MEMBARs
     void reset() { _Event = 0 ; }
@@ -117,14 +138,23 @@ class PlatformEvent : public CHeapObj {
 
 class PlatformParker : public CHeapObj {
   protected:
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+    unsigned long _ParkEvent;
+    volatile int _ParkPermit;
+#else
     HANDLE _ParkEvent ;
+#endif
 
   public:
     ~PlatformParker () { guarantee (0, "invariant") ; }
+#if defined(__WIN32OS2__) && !defined(COMPILER1) && !defined(COMPILER2)
+    PlatformParker();
+#else
     PlatformParker  () {
       _ParkEvent = CreateEvent (NULL, true, false, NULL) ;
       guarantee (_ParkEvent != NULL, "invariant") ;
     }
+#endif
 
 } ;
 
