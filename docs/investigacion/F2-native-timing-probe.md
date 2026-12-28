@@ -49,7 +49,7 @@ The accumulated matrix passed both on the approved interrupt/shutdown reference 
 
 The native HotSpot work resumed after the [ProcessImpl wait increment](F2-process-identity-and-wait.md#integrated-wait-with-odin-process-ownership). The historical GA5 and hybrid Core JREs reported thread CPU time unavailable through `ThreadMXBean`. A native probe used the kLIBC `os2emx.h` layouts to query `DosQuerySysState(QS_PROCESS)` for its own PID and identify each worker by its live TID. The workers remained gated until after the final read. The idle worker blocked for 1,600 ms and the busy control executed a volatile computation over the same interval. ArcaOS 14.103 returned zero `QSTREC.usertime` and `systime` before and after for both. The counters in this configuration cannot establish elapsed CPU time for the waiter or serve as the HotSpot backend. Historical reports describe the same observation on SMP. IBM `DosPerfSysCall` documents processor-wide, rather than per-thread, utilization counters. [Native probe](../../test/f2/thread-cpu-accounting.c) · [SMP report](https://groups.google.com/g/comp.os.os2.programmer.porting/c/3aFYCzul50s) · [DosPerfSysCall](https://www.edm2.com/index.php/DosPerfSysCall)
 
-Priority remains an independent boundary. IBM CP1 documents `DosSetPriority(PRTYS_THREAD)` for a thread in the caller's process, and CP2 documents the class and rank exposed in TIB2. Odin's mixed-worker path also maintains the TEB's cached Win32 priority. Adoption of a native backend requires preserving that observable value for workers still owned by Odin. [IBM Control Program Guide](https://www.edm2.com/index.php/CPGuide_-_Program_Execution_Control)
+Priority stays with thread ownership. The owner approved retaining Odin's setter and getter during coexistence and revisiting priority with the native thread lifecycle. [Thread priority contract](../especificaciones/F2-native-thread-lifecycle.md#thread-priority-contract)
 
 The CPU probe was built with GCC 4.5.2 using `-std=gnu99 -Wall -Wextra -Werror -O2 -Zomf`.
 
@@ -101,4 +101,27 @@ The incremental Core build completed in 10.48 seconds. It preserves all 253 LX e
 | Scheduler candidate JVM | `c5eab3f652c00e3b6090f05607962c096f49f368198d28c73470be5001af2ec1` |
 | Scheduler candidate build log | `ef5caae706b8f560fe1eb59500fd11b301664a693298b1b4c8fcd090290afd4c` |
 | First reference log and fatal report | `dafa350a2230716eeab54819cff28119c503e1516e22cbfb5df8a547664bf783`, `37e4aeb8c9c874c742c0bcebbeb54d656d029b774b6619e85a6ea4783b6d210d` |
+
+## Local time in thread dumps
+
+**Status** · Closed within the approved thread-dump timestamp scope. The owner kept the clock-call failure test pending.
+
+Core obtains the local date and time in `os::local_time_string` from `DosGetDateTime`. IBM CP1 documents this call and CP2 defines the fields of `DATETIME`. The Core installs native OS/2 FS for the call, restores the caller's selector, and renders the returned fields in the existing `yyyy-MM-dd HH:mm:ss` format. An unsuccessful call prints `Local time unavailable`. The thread dump uses whole seconds. The Java wall clock, elapsed clock and process accounting have separate call paths. [Core implementation](../../openjdk/hotspot/src/os/windows/vm/os_windows.cpp) · [Thread dump caller](../../openjdk/hotspot/src/share/vm/runtime/thread.cpp#L3966) · [IBM CP1](https://www.edm2.com/index.php/DosGetDateTime)
+
+The incremental build took 8.81 seconds on physical ArcaOS 14.103 with GCC 4.5.2, kLIBC and Odin 0.8.9. The LX audit matches all 253 export names and ordinals and all imported modules. The import change is the removal of `KERNEL32` ordinal 341 (`GetLocalTime`) and addition of `DOSCALLS` ordinal 230 (`DosGetDateTime`, Toolkit `BSEORD.H`). Both Odin priority imports are present. [Odin export definition](https://svn.netlabs.org/repos/odin32/tags/0.8.9/src/kernel32/kernel32.def)
+
+In the same isolated JRE, both JVMs passed with `-client -Xint -Xms8m -Xmx64m`. A JNI fixture resolved and invoked the existing `JVM_DumpAllStacks` export from a running Java process. It logged an OS/2 local timestamp immediately before and after invocation. For each image, the first line of the dump matched both reference readings to the second, and the process continued into Java and exited successfully. The regression also covered converted delays, startup pause, interrupts, shutdown, SMP, stack overflow, heap commitment, Parallel GC, CMS and the existing subprocess wait. [JVM dump export](../../openjdk/hotspot/src/share/vm/prims/jvm.cpp#L2997)
+
+| Artifact | SHA-256 |
+|---|---|
+| Scheduler-yield control | `c5eab3f652c00e3b6090f05607962c096f49f368198d28c73470be5001af2ec1` |
+| Local-time candidate | `ff1f1a8e17182c0408ce78c24f158cd879e43e5a55663d12f1e2fc2227a48a96` |
+| Control dump and regression log | `e59d1ec9dd1e6b1ad3fa0d24f52ab8d130a3dbc7529b5766af42d4a34b678bc3` |
+| Candidate dump and regression log | `5a37f8ac2b026a1247e9dd8857c9a0a6bac974b0e797bbda707936f536a21f88` |
+
+### Pending clock-call failure test
+
+Keep time acquisition best effort. In the current source, the caller's FS is restored before the return code is checked. A nonzero result formats `Local time unavailable` in the caller's buffer and returns without reading the date fields. `Threads::print_on` prints that line and continues through the full diagnostic. [Clock error path](../../openjdk/hotspot/src/os/windows/vm/os_windows.cpp#L1055) · [Thread dump continuation](../../openjdk/hotspot/src/share/vm/runtime/thread.cpp#L3966)
+
+In an isolated test build, substitute a controlled nonzero return for the date query at the same FS boundary and leave the output structure unwritten. Invoke `JVM_DumpAllStacks` using the same JNI fixture. Verify restoration of the saved FS, the placeholder followed by the full thread dump and expected thread records, a return to Java and a successful process exit. Compare with the successful-query control and record the build and both logs. Keep the failure injection in the test build.
 | Passing reference and candidate regressions | `cbcffcad998a3ef1c8269dd9d01d36ce71ef60b9ed2bc2e815462838b02efb5d`, `4f9863aa24d10c3c7d45e9a71706a1fe8e6c0f2bbdab51240f0195c32da7f2f1` |

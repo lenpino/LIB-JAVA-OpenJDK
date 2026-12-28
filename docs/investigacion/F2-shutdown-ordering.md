@@ -1,4 +1,4 @@
-# F2 · VMThread shutdown ordering under Odin coexistence
+# F2 · VMThread shutdown ordering
 
 ## Required ordering
 
@@ -17,3 +17,49 @@ The tested Odin worker runs DLL thread detach after returning from the HotSpot e
 | Make the final VMThread native after retiring its Odin dependencies | The final safepoint stays under the same VMThread owner. Finish progress-dependent compatibility work earlier or remove its verified consumer. Keep logical HotSpot cleanup separate from CRT/context cleanup and from identity-bound physical termination. This is the target ordering once the actual GA5 dependencies and the worker entry/exit contract permit it. |
 
 A waiter prearmed by a userspace event still has a scheduling gap before the kernel resolves the numeric TID. A polling interval, extra lookup or timeout also cannot make that lookup identity-bound. Retain both native creation candidates until a supported primitive or the final ownership design supplies the required guarantee. Avoid reimplementing Odin notification delivery, TEB teardown or loader state. [F2-005](../incidencias.md#f2-005--vmthread-physical-wait-can-follow-a-reused-tid) · [F2-006](../incidencias.md#f2-006--odin-exit-callbacks-can-depend-on-stopped-java-threads)
+
+## Platform comparison for native VMThread retirement
+
+| Platform | Worker and resource ownership | DestroyJavaVM completion |
+|---|---|---|
+| Windows | The CRT starts the suspended worker. The descriptor owns the thread and interrupt handles, which the destroyer closes when it deletes the descriptor. The CRT owns the remaining thread return path. | Shared HotSpot monitor acknowledgement at the final safepoint. `free_thread` closes the handles without waiting on the worker handle. [Windows backend](../../openjdk/hotspot/src/os/windows/vm/os_windows.cpp) |
+| Linux | The pthread is detached and owns the CRT and OS return path. The destroyer deletes the HotSpot OS descriptor and its startup monitor. | The same monitor acknowledgement. Detached pthread return follows its own lifetime. [Linux backend](../../openjdk/hotspot/src/os/linux/vm/os_linux.cpp) |
+| Solaris | `thr_create` starts suspended, normally detached. The platform entry may call `thr_exit` after `run` returns. The destroyer deletes the descriptor. | The same monitor acknowledgement. The destroyer can retire the descriptor while the remaining platform return path completes. [Solaris backend](../../openjdk/hotspot/src/os/solaris/vm/os_solaris.cpp) |
+| OS/2 with Odin ownership | Odin's thread entry performs DLL detach and other teardown after HotSpot returns from `run`. The compatibility descriptor owns an Odin thread handle. | The existing event publishes the terminating TID and the destroyer then waits for that numeric TID to keep the descriptor alive through Odin teardown. This creates the F2-005 and F2-006 dependencies. [OS/2 event and join](../../openjdk/hotspot/src/os/os2/vm/os_os2.cpp) |
+
+All three reference platforms finish the same shared VM operation loop and establish the same final safepoint before publishing termination. `DestroyJavaVM` retains `Heap_lock` while waiting and owns descriptor deletion and the exit barriers. The physical join is a requirement of the existing Odin-owned retirement path. The shared contract requires a publication point after the worker's last access to state that the destroyer can reclaim. [Shared VMThread loop](../../openjdk/hotspot/src/share/vm/runtime/vmThread.cpp) · [Shared destroyer](../../openjdk/hotspot/src/share/vm/runtime/thread.cpp)
+
+## Selected native ordering
+
+Use the established gated kLIBC worker. After the final safepoint, the worker leaves the shared exception scope, clears HotSpot TLS and posts its completion event as the final publication. The destroyer acquires that publication before freeing the HotSpot descriptor and closing the event. The kLIBC wrapper owns the remaining CRT and kernel exit. The JVM retains one native loader reference for the process lifetime so the worker's final return remains mapped even if the invocation caller releases its own reference. Destroyed HotSpot state remains outside the native epilogue. The final safepoint and heap exclusion stay in the shared shutdown path.
+
+The native profile waits on the destroyer's completion event. An identity-bound join would add a dependency beyond the shared completion contract. A separate finalizer would require transfer of the safepoint and VM-operation state. The event path uses the same VMThread owner and the existing OS/2 completion primitive. The Odin-owned profile retains its current event and physical-wait ordering. `ProcessImpl` remains at its established F2 scope.
+
+The first native run with `VerifyBeforeExit` reached the final safepoint and stopped in the legacy `HeapWalk` diagnostic with Win32 error 0. This check inspects the Win32 C heap. The native profile uses `_heapchk` for the kLIBC default C heap at the existing diagnostic point. `_HEAPOK` and `_HEAPEMPTY` are the successful results in the pinned `malloc.h`. HotSpot still prepares and verifies the Java heap under its existing locks and final safepoint. The hybrid backend retains the Win32 C heap checker. [Shared verification](../../openjdk/hotspot/src/share/vm/runtime/vmThread.cpp) · [C heap verification](../../openjdk/hotspot/src/os/windows/vm/os_windows.cpp)
+
+## Physical ArcaOS validation
+
+The isolated DOS probe reproduced immediate TID reuse on the first attempt. A nonblocking wait on the old TID returned 294 for the newly created worker. The native VMThread uses only its completion event. The event remains owned by the destroyer until it observes the worker's final publication. [TID probe](../../test/f2/thread-id-reuse.c)
+
+The JNI invocation probe starts the isolated GA5 JRE with Serial GC and `VerifyBeforeExit`. It uses the OS/2 launcher's x87 mode. Its JVMTI agent runs 256 safepoint samples during a daemon's interrupt and yield workload, then installs a kLIBC TLS destructor from a forced GC on the VMThread. The destructor holds the worker in CRT teardown until the invocation caller releases it. `DestroyJavaVM` returned with code 0 while that callback was still held, the caller released its own loader reference, and the retained module reported zero created VMs. When released, the callback observed that the Java daemon had made no further progress. This establishes the ordering between logical VMThread retirement, the final safepoint and CRT teardown. A separate embedded run through `System.exit(0)` also completed with exit code 0. [Invocation probe](../../test/f2/vmthread-invocation.c) · [JVMTI observer](../../test/f2/shutdown-risk-agent.c)
+
+The Odin-owned control on the first VMThread candidate delivered a `DLL_THREAD_DETACH` callback on the VMThread with status `STILL_ACTIVE` and zero daemon progress. The native launcher and embedded runs armed the same observer and recorded zero VMThread detach callbacks. Two stress runs of the final hybrid image hit the known `KERNEL32+0x11c1d` guard exception on the observer's Java daemon before the detach marker. The separate hybrid limitation remains under F2-008. [Hybrid guard evidence](../incidencias.md#f2-008--intermittent-guard-page-exception-in-the-smp-control)
+
+The final image completed ten ArcaOS 14.103 watchdog cases with code 0. They included a repeat of the held CRT callback, the native Parallel, CMS and G1 workloads, the native signal and console probes, and the hybrid Serial workload. The console dump reported the VMThread's DOS TID `0x3`. CMS again acknowledged both concurrent workers. The watchdog collected process results independently of SSH, and ArcaOS reported the same revision before and after the regression.
+
+| VMThread evidence | SHA-256 |
+|---|---|
+| Product JVM | `9cd447a35741bb02c65f22b4c6553d1fb263558d11edf3336ffdc97326d6a00f` |
+| LX comparison | `24047fcdb7d0443a44479c4792c7aa3e72893fed8305b105105ef1b911b91d0e` |
+| Initial native Win32 C heap check fatal report | `cb2dec66994152a928d52d06d3a2d4b900dc94626c57b952fd694379f216f5f5` |
+| Native invocation and CRT acknowledgement | `b4c3f5f766472560d189fc67c962057ba7e69d038fec49016626ef89321f05bf` |
+| Repeated native invocation and CRT acknowledgement | `780aaabe2687896ca76cd8c3cf4f4f0799c6b304d46962cc81a489711a2c3b0e` |
+| Native launcher observer log | `3914f5b9675d17d986c3d7ded60e2b910bf80190b978db6c4b9a9ec2ee0a16d2` |
+| Final regression log and watchdog status manifest | `40b8804515f928310ad9efd1f12468a736ba4f9ac3da86ceb8152321eb8b990e` |
+| Hybrid guard fatal reports | `1848dadbff90d41c22a48aaf903b788391d6d216f7570beff8a57273b40ac07a`, `4f6cfede739181ef50089391e5aa0378884ceb35b9b49505bcabb8963123e043` |
+
+### Owner approval and post-publication audit
+
+On 2026-12-26 the owner accepted the native VMThread solution and closed F2-005 and F2-006 for that profile. The accepted LX was checked against its ILINK map and `.SYM` file. `lx_symmatch.py` matched all 252 checkable exports. In object 1, the native call site at `0x2cbc65` passes false to `os2_signal_vm_completion`. The successful path loads the event handle before the post. Its FS-switching adapter calls `DOSCALLS.#328`, restores FS from its own stack and returns. The publishing helper checks the return code and returns, and the native entry branches directly to register and stack restoration. [Platform entry](../../openjdk/hotspot/src/os/windows/vm/os_windows.cpp) · [Event handoff](../../openjdk/hotspot/src/os/os2/vm/os_os2.cpp)
+
+`VMThread::run`, its exception scope and HotSpot TLS cleanup have completed before the post. The success tail uses the pinned JVM image, native stack, registers and kLIBC thread state. The `VMThread`, `OSThread`, startup record, HotSpot park objects, heap, generated code and completion handle have no further worker-side access after publication. The event remains the destroyer's resource, and the destroyer only closes it after acquiring the post. The existing CRT observer tests separately verified that `DestroyJavaVM` can return before native stack and CRT teardown while Java stays stopped. The result applies to the supported entry and shutdown paths recorded above.
