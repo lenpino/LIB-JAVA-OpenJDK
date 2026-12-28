@@ -1,0 +1,17 @@
+LIBRARY GUARDCTR INITINSTANCE TERMINSTANCE
+DATA MULTIPLE NONSHARED
+EXPORTS
+    Java_GuardContract_probe
+    Java_GuardContract_relay
+    Java_GuardContract_fault
+    Java_GuardContract_stackBounds
+    Java_GuardContract_attachedStackBounds
+    Java_GuardContract_attachedStackLifecycle
+    Java_GuardContract_existingStackGuard
+    Java_GuardContract_committedStackLifecycle
+    Java_GuardContract_changedStackBoundary
+    Java_GuardContract_failedAttach
+    Java_GuardContract_klibcStackLifecycle
+    Java_GuardContract_nativeWorkerPriority
+    Java_GuardContract_ordinaryWorkerLayout
+    Java_GuardContract_checkInterruptEvent

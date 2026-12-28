@@ -1,0 +1,3 @@
+LIBRARY GUARDCTR
+EXPORTS
+    Java_GuardContract_attachedStackLifecycle=Java_GuardContract_attachedStackLifecycle@16

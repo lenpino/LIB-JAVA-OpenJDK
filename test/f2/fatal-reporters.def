@@ -1,0 +1,5 @@
+LIBRARY F2FATAL INITINSTANCE TERMINSTANCE
+DATA MULTIPLE NONSHARED
+EXPORTS
+    Java_FatalReporters_prepare
+    Java_FatalReporters_fail

@@ -1,26 +1,56 @@
 #define INCL_DOSPROCESS
 #define INCL_DOSMODULEMGR
+#define INCL_DOSSEMAPHORES
 #include <os2wrap2.h>
 #include <windows.h>
+#ifndef DEF_VAL
+#define DEF_VAL(value)
+#endif
 #include <odinlx.h>
+#include <InnoTekLIBC/thread.h>
 #include <jni.h>
 #include <jvmti.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+
+#undef DosGetInfoBlocks
+#undef DosPostEventSem
+#undef DosWaitEventSem
 
 static jmethodID yield_method, interrupt_method, interrupted_method;
 static jclass thread_class;
 static volatile LONG heartbeat;
-static DWORD vm_thread_id;
+static os2_TID vm_thread_id;
 static int record_gc_thread;
 static int armed;
+static int exit_slot = -1;
+static os2_HEV crt_entered, crt_release, crt_finished;
+
+static os2_TID current_tid(void)
+{
+    os2_PTIB tib = NULL;
+    if (DosGetInfoBlocks(&tib, NULL) != 0 || tib == NULL || tib->tib_ptib2 == NULL)
+        abort();
+    return tib->tib_ptib2->tib2_ultid;
+}
+
+static void observe_crt_exit(void *value, int index, unsigned flags)
+{
+    const LONG before = heartbeat;
+    if (value != &exit_slot || index != exit_slot || flags != 0 ||
+        DosPostEventSem(crt_entered) != 0 || DosWaitEventSem(crt_release, 10000) != 0 ||
+        heartbeat != before ||
+        DosPostEventSem(crt_finished) != 0)
+        abort();
+}
 
 static BOOL WINAPI observe_shutdown(HINSTANCE instance, DWORD reason, LPVOID reserved)
 {
     (void)instance;
     (void)reserved;
-    if (reason == DLL_THREAD_DETACH && armed && GetCurrentThreadId() == vm_thread_id) {
+    if (reason == DLL_THREAD_DETACH && armed && current_tid() == vm_thread_id) {
         LONG before = heartbeat;
         DWORD status = 0;
         BOOL valid = GetExitCodeThread(GetCurrentThread(), &status);
@@ -47,8 +77,11 @@ static void JNICALL daemon(jvmtiEnv *jvmti, JNIEnv *env, void *argument)
 static void JNICALL gc_start(jvmtiEnv *jvmti)
 {
     (void)jvmti;
-    if (record_gc_thread)
-        vm_thread_id = GetCurrentThreadId();
+    if (record_gc_thread) {
+        vm_thread_id = current_tid();
+        if (exit_slot >= 0 && __libc_TLSSet(exit_slot, &exit_slot) != 0)
+            abort();
+    }
 }
 
 static void JNICALL vm_initialization(jvmtiEnv *jvmti, JNIEnv *env, jthread thread)
@@ -103,7 +136,7 @@ static void JNICALL vm_initialization(jvmtiEnv *jvmti, JNIEnv *env, jthread thre
     if ((*jvmti)->ForceGarbageCollection(jvmti) != JVMTI_ERROR_NONE)
         (*env)->FatalError(env, "Could not record Serial VM thread");
     record_gc_thread = 0;
-    if (!vm_thread_id || vm_thread_id == GetCurrentThreadId())
+    if (!vm_thread_id || vm_thread_id == current_tid())
         (*env)->FatalError(env, "No distinct Serial VM thread");
 }
 
@@ -112,7 +145,8 @@ static void JNICALL vm_death(jvmtiEnv *jvmti, JNIEnv *env)
     (void)jvmti;
     (void)env;
     armed = 1;
-    printf("VMDeath armed callback for thread=%lx daemon-progress=%ld\n", vm_thread_id, heartbeat);
+    printf("VMDeath armed callback for thread=%lx daemon-progress=%ld\n",
+           (unsigned long)vm_thread_id, heartbeat);
     fflush(stdout);
 }
 
@@ -121,8 +155,19 @@ JNIEXPORT jint JNICALL Agent_OnLoad(JavaVM *vm, char *options, void *reserved)
     jvmtiEnv *jvmti = NULL;
     jvmtiCapabilities caps;
     jvmtiEventCallbacks callbacks;
-    (void)options;
     (void)reserved;
+    if (options != NULL && options[0] != '\0') {
+        unsigned long entered, release, finished;
+        char extra;
+        if (sscanf(options, "%lu,%lu,%lu%c", &entered, &release, &finished, &extra) != 3)
+            return JNI_ERR;
+        crt_entered = (os2_HEV)entered;
+        crt_release = (os2_HEV)release;
+        crt_finished = (os2_HEV)finished;
+        exit_slot = __libc_TLSAlloc();
+        if (exit_slot < 0 || __libc_TLSDestructor(exit_slot, observe_crt_exit, 0) != 0)
+            return JNI_ERR;
+    }
     if ((*vm)->GetEnv(vm, (void **)&jvmti, JVMTI_VERSION_1_0) != JNI_OK)
         return JNI_ERR;
     memset(&caps, 0, sizeof(caps));
