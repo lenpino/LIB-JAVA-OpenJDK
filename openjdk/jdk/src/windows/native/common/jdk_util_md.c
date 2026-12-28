@@ -23,11 +23,46 @@
  * questions.
  */
 
+#ifdef __OS2__
+#define INCL_DOSERRORS
+#define INCL_DOSMODULEMGR
+#include <os2wrap2.h>
+#undef DosQueryModFromEIP
+#undef DosQueryProcAddr
+#else
 #include <windows.h>
+#endif
 #include "jdk_util.h"
 
-#define JVM_DLL "jvm.dll"
+#ifdef __OS2__
+static os2_HMODULE jvm_module(void) {
+    os2_HMODULE module;
+    os2_ULONG object, offset;
+    char path[os2_CCHMAXPATH];
 
+    /* Follow java.dll's existing LX binding rather than a module-name lookup. */
+    if (DosQueryModFromEIP(&module, &object, sizeof(path), path, &offset,
+                          (os2_ULONG) &JVM_GetInterfaceVersion) != os2_NO_ERROR) {
+        return 0;
+    }
+    return module;
+}
+
+int JDK_InitJvmHandle() {
+    return jvm_module() != 0;
+}
+
+void* JDK_FindJvmEntry(const char* name) {
+    os2_HMODULE module = jvm_module();
+    os2_PFN entry;
+    if (module == 0 || name == NULL ||
+        DosQueryProcAddr(module, 0, (os2_PCSZ) name, &entry) != os2_NO_ERROR) {
+        return NULL;
+    }
+    return (void*) entry;
+}
+#else
+#define JVM_DLL "jvm.dll"
 static HMODULE jvm_handle = NULL;
 
 int JDK_InitJvmHandle() {
@@ -38,3 +73,4 @@ int JDK_InitJvmHandle() {
 void* JDK_FindJvmEntry(const char* name) {
     return (void*) GetProcAddress(jvm_handle, name);
 }
+#endif
