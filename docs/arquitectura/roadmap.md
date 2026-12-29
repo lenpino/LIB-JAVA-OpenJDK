@@ -5,7 +5,7 @@
 | F0 | Inicialización y reconstrucción del port original. [Cerrada con limitaciones documentadas](../baseline/F0/cierre.md). |
 | F1 | Investigación y validación de mecanismos nativos mediante sondas. [Cierre técnico entregado](../investigacion/F1-cierre.md). |
 | F2 | Native HotSpot Core. [Closed with owner approval on 2026-12-29](../investigacion/F2-closure-report.md), including strict loader accreditation on eComStation. |
-| F3 | Native JDK Core. Stage one approved and closed. [Stage two authorized](../especificaciones/F3-console-io-contracts.md) under the approved [inventory](../especificaciones/F3-console-jdk-inventory.md), [implementation order](../especificaciones/F3-core-jdk-execution.md#implementation-order) and [acceptance matrix](../especificaciones/F3-console-jdk-acceptance.md). |
+| F3 | Native JDK Core. Stage one approved and closed. [Stage two in progress](../especificaciones/F3-console-io-contracts.md) with a [first executable bootstrap on ArcaOS](../investigacion/F3-console-bootstrap.md) under the approved [inventory](../especificaciones/F3-console-jdk-inventory.md), [implementation order](../especificaciones/F3-core-jdk-execution.md#implementation-order) and [acceptance matrix](../especificaciones/F3-console-jdk-acceptance.md). |
 | F4 | Incorporación y validación de HotSpot JIT, C1 y C2. |
 | F5 | Validación de SWT y Eclipse. |
 | F6 | AWT y Java2D nativos. |
