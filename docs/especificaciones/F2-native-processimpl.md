@@ -1,8 +1,10 @@
 # F3 architecture proposal · Native OS/2 ProcessImpl
 
-**Status** · The owner approved this proposal as architectural input to F3. `ProcessImpl` is frozen until F3, and implementation of the native backend starts after F2 completes. The separately approved F2 wait runs with Odin process ownership. Named pipes and an auxiliary launcher remain candidates. [Roadmap](../arquitectura/roadmap.md) · [Integrated F2 wait](../investigacion/F2-process-identity-and-wait.md#integrated-wait-with-odin-process-ownership)
+**Status** · The owner approved this proposal as architectural input to F3. F2 is closed and F3 planning is open. The native backend awaits approval of the execution proposal. The separately approved F2 wait runs with Odin process ownership. Named pipes and an auxiliary launcher remain candidates. [F3 execution proposal](F3-core-jdk-execution.md) · [Integrated F2 wait](../investigacion/F2-process-identity-and-wait.md#integrated-wait-with-odin-process-ownership)
 
 ## F3 architecture review
+
+The preferred reference for F3 is the OpenJDK 6 Linux and Solaris reaper design. A dedicated reaper performs the native blocking wait once and publishes the exit result under the Java process monitor, then wakes the Java waiters with `notifyAll()`. Java callers wait on the monitor, so interruption of one caller leaves native result collection and the other callers in progress. Linux performs launch from its reaper while Solaris starts the reaper after launch. F3 can review that placement together with OS/2 process ownership and stream setup. [Linux `UNIXProcess`](../../openjdk/jdk/src/solaris/classes/java/lang/UNIXProcess.java.linux) · [Solaris `UNIXProcess`](../../openjdk/jdk/src/solaris/classes/java/lang/UNIXProcess.java.solaris)
 
 Compare the shipped Odin process path, the supported kLIBC launch and wait paths, and the OpenJDK Solaris and Linux process implementations before selecting the OS/2 backend. Trace the identity published to Java, the native action used for destruction, the ownership and timing of result collection, and what happens when exit, destroy and release race. Preserve both native termination fields until the Java result mapping has been established. [Odin and kLIBC observations](../investigacion/F2-process-identity-and-wait.md) · [Solaris `UNIXProcess`](../../openjdk/jdk/src/solaris/classes/java/lang/UNIXProcess.java.solaris) · [Linux `UNIXProcess`](../../openjdk/jdk/src/solaris/classes/java/lang/UNIXProcess.java.linux) · [Native process code](../../openjdk/jdk/src/solaris/native/java/lang/UNIXProcess_md.c)
 
@@ -33,7 +35,7 @@ Keep the current `JVM_GetThreadInterruptEvent` name, ordinal, historical calling
 
 ## Validation order
 
-Complete F2 and the joint architecture review before starting the native backend implementation.
+Complete the joint architecture review and obtain execution-plan approval before starting the native backend implementation.
 
 1. Probe the shortlisted creation and I/O options in an isolated parent and child with environment and directory sentinels, spaces and quoting, pipe round trips, merged stderr, failed start rollback, selective inheritance and concurrent launch. Verify successful zero and nonzero exit, stable identity, destroy while live, destroy after exit and reaping after the Java object is abandoned.
 2. Run the proposed coherent backend behind the existing Java contract on the working hybrid JVM. Compare two simultaneous waiters and interruption before/during/after exit, inspect process and descriptor ownership at each failure point, and force concurrent completion and destroy. Preserve legacy GA5 `Process.waitFor()` in the companion control using the Win32 event.

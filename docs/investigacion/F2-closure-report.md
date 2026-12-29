@@ -1,22 +1,29 @@
 # F2 HotSpot Core closure report
 
-**Status: the final build, audit and regression are approved. The frozen
-candidate passed strict loader validation on eComStation. Formal F2 closure
-awaits owner approval.**
+**Status: F2 closed with the owner's formal approval on 2026-12-29. The
+approved candidate passed strict loader validation on eComStation and remains
+frozen.**
 
 ## Scope and acceptance
 
 The owner approved the final build, audit and regression on 2026-12-28 and
-froze the candidate source and binary. Formal F2 closure requires a successful
-standalone load on ArcaOS or eComStation whose effective loader paths cannot
-resolve Odin. The owner approved eComStation for this gate.
-F3 remains frozen until the owner approves F2 closure.
+froze the candidate source and binary. The owner accepted eComStation as an
+accreditation environment alongside ArcaOS and formally closed F2 on
+2026-12-29 based on the verified eComStation load and Odin absence evidence.
+F3 is open for execution-plan review. Implementation requires a separate
+decision. [F3 execution proposal](../especificaciones/F3-core-jdk-execution.md)
 
 CDS archive creation, startup with required sharing and SMP with required
 sharing passed with `-XX:PermSize=32m -XX:MaxPermSize=64m` on the approved
 Core configuration. F2-004 remains open for dumps with default sizing. This
 increment used the approved evidence and performed no additional CDS diagnosis.
 [F2-004 record](../incidencias.md#f2-004--cds-archive-validation)
+
+The historical issue register remains authoritative. F2-008 remains open
+for the hybrid route. Retain its guard-page signature and resume diagnosis
+only on recurrence or new causal evidence. The approved native regression
+recorded no recurrence. Other open, deferred and resolved incidents retain
+their recorded dispositions. [F2-008 record](../incidencias.md#f2-008--intermittent-guard-page-exception-in-the-smp-control)
 
 ## Compiler boundary
 
@@ -195,6 +202,20 @@ under `ecs-4os2-validation/` with `RAW-EVIDENCE.sha256` and `SHA256SUMS`.
 The `F2 strict loader verified` VirtualBox snapshot preserves the validated
 clone with the frozen ISO mounted. Its UUID is
 `d983a48f-78bf-4340-8c26-9bc4715ffa9e`.
+
+### Verification criterion for future campaigns
+
+The standalone probe source accepts `ERROR_FILE_NOT_FOUND` (2) and
+`ERROR_MOD_NOT_FOUND` (126) only when the failure buffer identifies the
+requested module by name, with an optional `.DLL` suffix and a
+case-insensitive comparison. Empty names, different module names and other
+return codes fail. This prevents a missing dependency from being counted as
+an absent Odin module. The archived ISO retains the original predicate and
+its observed `FAILED` line. Use a separately built probe and checksum manifest
+for a new campaign. The updated source passed 13 host-side checks using a
+stubbed `DosLoadModule`, including acceptance of both absence codes and
+rejection of missing dependencies, empty names and unrelated errors.
+[Strict loader procedure](../../tools/f2/README.md#check-the-strict-loader-search)
 
 Record the guest release, the active boot `LIBPATH` and the test session's
 `BEGINLIBPATH`, `ENDLIBPATH` and `LIBPATHSTRICT`. Run `F2RUN.CMD` from the
