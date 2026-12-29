@@ -1,6 +1,6 @@
 # F3 inventory · OS/2 console SDK
 
-**Status: stage-one deliverable for review.** The inventory uses the GA5
+**Status: approved at stage-one closure.** The inventory uses the GA5
 manifest and LX imports, the current makefiles and the recorded F2 loader
 evidence. Package membership below defines the proposed F3 acceptance scope.
 Direct GA5 imports describe the reference distribution. Runtime evidence is
@@ -46,6 +46,6 @@ HPI consumer reachability, the exact final JDK/runtime file manifest, lazy
 provider loads, and per-tool LX and runtime closure remain qualification tasks.
 The approved process studies fix the known ownership constraints. Backend
 selection must use that evidence and focus new checks on integration or open
-contracts. No process probe was repeated for this inventory. F4 and later
-phases are outside this stage and F3 implementation remains subject to review.
+contracts. No process probe was repeated for this inventory. Stage two uses
+the approved inventory and F4 and later phases remain outside F3.
 [Process evidence](../investigacion/F2-process-identity-and-wait.md) · [F2 closure](../investigacion/F2-closure-report.md)
