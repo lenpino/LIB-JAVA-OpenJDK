@@ -53,10 +53,41 @@ provider and identified the missing currency data while formatting output.
 The dependent JAR listing, launch and verification cases could not use the
 failed JAR output.
 
-The ArcaOS SSH session became unavailable during the instrumented file
-rerun. The target rerun of the time-zone and data changes and the complete
-tool matrix are pending. F3-A02 and F3-A04 therefore remain open.
+The original ArcaOS SSH session became unavailable during the first
+instrumented file rerun. The local archive
+`LIB-JAVA-OpenJDK-F3-evidence/console-files-tools-20261229` preserves those
+results.
+
+## Native time zone and SDK data rerun
+
+The same source candidate, `a4b9b547`, built and staged in a new ArcaOS
+directory. The staged JVM matched the approved F2 hash. The rebuilt
+`java.dll` imported `JVM`, `JVERIFY`, `GCC452`, `LIBC063` and `DOSCALLS`.
+The version and SDK data runs each recorded 22 loaded modules after VM
+initialization, with no Odin modules in either capture.
+
+| Check | ArcaOS result |
+| --- | --- |
+| Zone and currency data | Default `GMT-04:00` and a raw offset of `-14400000` ms. Resolved `America/Santiago` from the packaged zone data and two fraction digits for USD |
+| SDK compilation and inspection | `javac` compiled the Java 6 fixtures, `javap` reported class-file version 50, and `javah` exited 0 with the requested output path |
+| Build and run a JAR | `jar` created and listed the manifest and `Hello.class`. `java -jar` ran the application and printed `F0 Hello` |
+| Documentation and security tools | `javadoc` generated `Hello.html`. `keytool` listed the packaged empty JKS using the SUN provider. `jarsigner -verify` recognized the test JAR as unsigned |
+
+All eleven SDK and runtime commands completed without a watchdog timeout and
+exited 0. The keystore listing and unsigned JAR check cover tool startup
+and formatting. Signing and provider entropy remain under their existing
+acceptance criteria.
+
+The instrumented file fixture compiled and its launch was dispatched with
+a 30-second watchdog. SSH timed out before the trace and watchdog status
+could be retrieved. The latest run has no recorded application timeout and
+identifies no blocked operation. The transport interruption establishes no
+cause. The next file diagnostic is to recover the guest trace and watchdog
+status, then compare the identified operation with the platform references
+before changing it. F3-A04 and strict eComStation accreditation remain open.
 [Acceptance matrix](../especificaciones/F3-console-jdk-acceptance.md)
 
-The separate local evidence archive is
-`LIB-JAVA-OpenJDK-F3-evidence/console-files-tools-20261229`.
+The rerun evidence is retained separately in
+`LIB-JAVA-OpenJDK-F3-evidence/console-files-tools-rerun-20261229`. The
+previous candidate archive and the frozen F2 artifacts remain available
+under their original manifests.
