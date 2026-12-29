@@ -1,6 +1,6 @@
 # F3 architecture proposal · Native OS/2 ProcessImpl
 
-**Status** · The owner approved this proposal as architectural input to F3. F2 is closed and F3 planning is open. The native backend awaits approval of the execution proposal. The separately approved F2 wait runs with Odin process ownership. Named pipes and an auxiliary launcher remain candidates. [F3 execution proposal](F3-core-jdk-execution.md) · [Integrated F2 wait](../investigacion/F2-process-identity-and-wait.md#integrated-wait-with-odin-process-ownership)
+**Status** · The owner approved this proposal as architectural input to F3. The general strategy is approved and stage one is delivered for review. Native backend migration awaits the stage-one review. The F2 wait runs with Odin process ownership. Named pipes and an auxiliary launcher remain candidates. F3 qualifies a functional Odin-free backend before scaling it through a mandatory shared process service. [F3 execution order](F3-core-jdk-execution.md#implementation-order-for-review) · [Integrated F2 wait](../investigacion/F2-process-identity-and-wait.md#integrated-wait-with-odin-process-ownership)
 
 ## F3 architecture review
 
@@ -37,9 +37,9 @@ Keep the current `JVM_GetThreadInterruptEvent` name, ordinal, historical calling
 
 Complete the joint architecture review and obtain execution-plan approval before starting the native backend implementation.
 
-1. Probe the shortlisted creation and I/O options in an isolated parent and child with environment and directory sentinels, spaces and quoting, pipe round trips, merged stderr, failed start rollback, selective inheritance and concurrent launch. Verify successful zero and nonzero exit, stable identity, destroy while live, destroy after exit and reaping after the Java object is abandoned.
+1. Reuse the completed F2 creation, discovery, wait, stream and ownership probes. Compare the shortlisted backends against that evidence. Focus any new checks on unresolved adoption conditions or integration through the selected shared I/O contract.
 2. Run the proposed coherent backend behind the existing Java contract on the working hybrid JVM. Compare two simultaneous waiters and interruption before/during/after exit, inspect process and descriptor ownership at each failure point, and force concurrent completion and destroy. Preserve legacy GA5 `Process.waitFor()` in the companion control using the Win32 event.
-3. Only after the new Core JDK path is verified, evaluate a native-only profile and removal of its unused compatibility dependency. Keep the historical export operational in builds that still accept GA5. Record any new blocker separately before extending Core JDK scope.
+3. Qualify the first native-only profile and its functional process backend, then run the same lifecycle and I/O checks against the mandatory shared service under load. Keep the historical export operational in builds that still accept GA5. Record any new blocker separately before extending Core JDK scope. [F3 process acceptance](F3-console-jdk-acceptance.md)
 
 Both native worker-creation alternatives remain tracked separately from process creation.
 
