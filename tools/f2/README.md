@@ -32,6 +32,23 @@ verified by its presence in the snapshot. The isolated load and LX graph
 cover startup of the DLL by the OS/2 loader. Other dynamic scenarios, including
 JDK modules loaded during Java execution, require separate evidence.
 
+## Check the strict loader search
+
+Build `test/f2/load-jvm.c` as the standalone `LOADJVM.EXE` with the OS/2 GCC
+toolchain and the existing OS/2 JNI headers. Use the rebuilt probe in a new
+campaign package with its own checksum manifest. Keep the approved `JVM.DLL`
+and the original `F2LOAD.iso` archived with their existing hashes.
+
+Run `LOADJVM.EXE --require-no-odin` with the absolute candidate path and
+`LIBPATHSTRICT=T`. Record the boot `LIBPATH`, the session's `BEGINLIBPATH`
+and `ENDLIBPATH`, and the stdout and exit status. The probe accepts
+`ERROR_FILE_NOT_FOUND` (2) and `ERROR_MOD_NOT_FOUND` (126) when the failure
+buffer names the requested DLL, with or without `.DLL` and regardless of
+case. A successful Odin load, another error, an empty name or the name of a
+dependency fails the check. The probe proceeds to the candidate load only
+after all six Odin lookups pass. Retain the separate module snapshot under
+the same search settings. [Verified eComStation result](../../docs/investigacion/F2-closure-report.md#verified-ecomstation-result)
+
 ## Generate JVMTI sources on macOS
 
 ```sh

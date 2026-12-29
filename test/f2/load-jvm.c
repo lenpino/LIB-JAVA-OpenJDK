@@ -66,8 +66,9 @@ static int require_odin_absent(void)
                 fprintf(stderr, "Unexpected module on loader path: %s\n", loaded);
             DosFreeModule(module);
         }
-        if (rc != ERROR_MOD_NOT_FOUND || (failure[0] &&
-            strcasecmp(failure, names[index]) != 0 && strcasecmp(failure, filename) != 0))
+        /* A missing dependency does not establish absence of the requested DLL. */
+        if ((rc != ERROR_FILE_NOT_FOUND && rc != ERROR_MOD_NOT_FOUND) ||
+            (strcasecmp(failure, names[index]) != 0 && strcasecmp(failure, filename) != 0))
             absent = 0;
     }
     return absent;
