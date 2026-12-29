@@ -5,6 +5,7 @@
 #include <jni.h>
 #include <float.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 
@@ -56,18 +57,22 @@ static int load_vm(PFN *entry)
     return check_os2("Resolve JNI_CreateJavaVM", DosQueryProcAddr(module, 0, "JNI_CreateJavaVM", entry));
 }
 
-static int run_main(JNIEnv *env, char *name)
+static int run_main(JNIEnv *env, const char *name)
 {
     jclass main_class, string_class;
     jmethodID main_method;
     jobjectArray args;
+    char *binary_name = strdup(name);
     char *part;
 
-    for (part = name; *part != '\0'; ++part) {
+    if (binary_name == NULL)
+        return 0;
+    for (part = binary_name; *part != '\0'; ++part) {
         if (*part == '.')
             *part = '/';
     }
-    main_class = (*env)->FindClass(env, name);
+    main_class = (*env)->FindClass(env, binary_name);
+    free(binary_name);
     if (main_class == NULL)
         return 0;
     main_method = (*env)->GetStaticMethodID(env, main_class, "main", "([Ljava/lang/String;)V");
@@ -81,6 +86,83 @@ static int run_main(JNIEnv *env, char *name)
         return 0;
     (*env)->CallStaticVoidMethod(env, main_class, main_method, args);
     return !(*env)->ExceptionCheck(env);
+}
+
+/* Use the same JarFile manifest lookup as the shared launcher. */
+static jstring jar_main_attribute(JNIEnv *env, jobject jar, jmethodID get_manifest)
+{
+    jobject manifest, attributes;
+    jclass type;
+    jmethodID method;
+    jstring key;
+
+    manifest = (*env)->CallObjectMethod(env, jar, get_manifest);
+    if (manifest == NULL)
+        return NULL;
+    type = (*env)->GetObjectClass(env, manifest);
+    method = (*env)->GetMethodID(env, type, "getMainAttributes", "()Ljava/util/jar/Attributes;");
+    if (method == NULL)
+        return NULL;
+    attributes = (*env)->CallObjectMethod(env, manifest, method);
+    if (attributes == NULL)
+        return NULL;
+    type = (*env)->GetObjectClass(env, attributes);
+    method = (*env)->GetMethodID(env, type, "getValue", "(Ljava/lang/String;)Ljava/lang/String;");
+    if (method == NULL)
+        return NULL;
+    key = (*env)->NewStringUTF(env, "Main-Class");
+    return key == NULL ? NULL : (*env)->CallObjectMethod(env, attributes, method, key);
+}
+
+static int run_jar(JNIEnv *env, const char *path)
+{
+    jclass type = (*env)->FindClass(env, "java/util/jar/JarFile");
+    jmethodID open, get_manifest, close;
+    jobject jar;
+    jstring filename, main_class;
+    jthrowable error;
+    const char *name;
+    int result;
+
+    if (type == NULL)
+        return 0;
+    open = (*env)->GetMethodID(env, type, "<init>", "(Ljava/lang/String;)V");
+    if (open == NULL)
+        return 0;
+    get_manifest = (*env)->GetMethodID(env, type, "getManifest", "()Ljava/util/jar/Manifest;");
+    if (get_manifest == NULL)
+        return 0;
+    close = (*env)->GetMethodID(env, type, "close", "()V");
+    if (close == NULL)
+        return 0;
+    filename = (*env)->NewStringUTF(env, path);
+    if (filename == NULL)
+        return 0;
+    jar = (*env)->NewObject(env, type, open, filename);
+    if (jar == NULL)
+        return 0;
+    main_class = jar_main_attribute(env, jar, get_manifest);
+    error = (*env)->ExceptionOccurred(env);
+    if (error != NULL)
+        (*env)->ExceptionClear(env);
+    (*env)->CallVoidMethod(env, jar, close);
+    if (error != NULL) {
+        (*env)->ExceptionClear(env);
+        (*env)->Throw(env, error);
+        return 0;
+    }
+    if ((*env)->ExceptionCheck(env))
+        return 0;
+    if (main_class == NULL) {
+        fputs("JAR manifest has no Main-Class\n", stderr);
+        return 0;
+    }
+    name = (*env)->GetStringUTFChars(env, main_class, NULL);
+    if (name == NULL)
+        return 0;
+    result = run_main(env, name);
+    (*env)->ReleaseStringUTFChars(env, main_class, name);
+    return result;
 }
 
 static int print_version(JNIEnv *env)
@@ -98,6 +180,9 @@ static int print_version(JNIEnv *env)
 int main(int argc, char **argv)
 {
     int version = argc == 2 && strcmp(argv[1], "-version") == 0;
+    int jar = argc == 4 && strcmp(argv[1], "-Xint") == 0 && strcmp(argv[2], "-jar") == 0;
+    int loose_class = argc == 5 && strcmp(argv[1], "-Xint") == 0 &&
+        strcmp(argv[2], "-cp") == 0 && argv[4][0] != '\0';
     JavaVM *vm = NULL;
     JNIEnv *env = NULL;
     PFN entry;
@@ -114,9 +199,8 @@ int main(int argc, char **argv)
     JavaVMInitArgs init = { JNI_VERSION_1_6, 3, options, JNI_FALSE };
 
     if (!version) {
-        if (argc != 5 || strcmp(argv[1], "-Xint") != 0 || strcmp(argv[2], "-cp") != 0 ||
-            argv[3][0] == '\0' || strlen(argv[3]) >= CCHMAXPATH || argv[4][0] == '\0') {
-            fputs("Usage: java -version | java -Xint -cp <path> <main-class>\n", stderr);
+        if ((!jar && !loose_class) || argv[3][0] == '\0' || strlen(argv[3]) >= CCHMAXPATH) {
+            fputs("Usage: java -version | java -Xint -cp <path> <main-class> | java -Xint -jar <file>\n", stderr);
             return 2;
         }
         snprintf(classpath, sizeof(classpath), "-Djava.class.path=%s", argv[3]);
@@ -132,8 +216,14 @@ int main(int argc, char **argv)
         return 1;
     }
     passed = capture("vm-started");
-    if (passed)
-        passed = version ? print_version(env) : run_main(env, argv[4]);
+    if (passed) {
+        if (version)
+            passed = print_version(env);
+        else if (jar)
+            passed = run_jar(env, argv[3]);
+        else
+            passed = run_main(env, argv[4]);
+    }
     if ((*env)->ExceptionCheck(env))
         (*env)->ExceptionDescribe(env);
     if (!capture(version ? "version" : "main"))

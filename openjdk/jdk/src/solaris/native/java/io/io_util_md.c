@@ -29,6 +29,9 @@
 #include "io_util.h"
 #include "io_util_md.h"
 #include <string.h>
+#ifdef __OS2__
+#include <fcntl.h>
+#endif
 
 void
 fileOpen(JNIEnv *env, jobject this, jstring path, jfieldID fid, int flags)
@@ -41,6 +44,9 @@ fileOpen(JNIEnv *env, jobject this, jstring path, jfieldID fid, int flags)
         char *p = (char *)ps + strlen(ps) - 1;
         while ((p > ps) && (*p == '/'))
             *p-- = '\0';
+#endif
+#ifdef __OS2__
+        flags |= O_BINARY;
 #endif
         fd = JVM_Open(ps, flags, 0666);
         if (fd >= 0) {

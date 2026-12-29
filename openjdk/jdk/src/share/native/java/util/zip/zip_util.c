@@ -42,7 +42,11 @@
 #include "jlong.h"
 #include "jvm.h"
 #include "io_util.h"
+#if defined(__OS2__) && !defined(__WIN32OS2__)
+#include <unistd.h>
+#else
 #include "io_util_md.h"
+#endif
 #include "zip_util.h"
 #include "zlib.h"
 
@@ -118,6 +122,9 @@ ZFILE_Open(const char *fname, int flags) {
         flagsAndAttributes, /* flags and attributes */
         NULL);
 #else
+#ifdef __OS2__
+    flags |= O_BINARY;
+#endif
     return JVM_Open(fname, flags, 0);
 #endif
 }
@@ -137,7 +144,11 @@ ZFILE_Close(ZFILE zfd) {
 
 static jlong
 ZFILE_Lseek(ZFILE zfd, off_t offset, int whence) {
+#if defined(__OS2__) && !defined(__WIN32OS2__)
+    return JVM_Lseek(zfd, offset, whence);
+#else
     return handleLseek(zfd, offset, whence);
+#endif
 }
 
 static int

@@ -31,6 +31,16 @@
  */
 #define FD jint
 
+#ifdef __OS2__
+/* GA5 stores the platform descriptor in its long handle field. */
+extern jfieldID IO_handle_fdID;
+#define JDK_FD_SET(env, desc, fd) (*(env))->SetLongField(env, desc, IO_handle_fdID, fd)
+#define JDK_FD_GET(env, desc) ((FD)(*(env))->GetLongField(env, desc, IO_handle_fdID))
+#else
+#define JDK_FD_SET(env, desc, fd) (*(env))->SetIntField(env, desc, IO_fd_fdID, fd)
+#define JDK_FD_GET(env, desc) (*(env))->GetIntField(env, desc, IO_fd_fdID)
+#endif
+
 /*
  * Macros to set/get fd from the java.io.FileDescriptor.  These
  * macros rely on having an appropriately defined 'this' object
@@ -41,16 +51,16 @@
 
 #define SET_FD(this, fd, fid) \
     if ((*env)->GetObjectField(env, (this), (fid)) != NULL) \
-        (*env)->SetIntField(env, (*env)->GetObjectField(env, (this), (fid)),IO_fd_fdID, (fd))
+        JDK_FD_SET(env, (*env)->GetObjectField(env, (this), (fid)), (fd))
 
 #define GET_FD(this, fid) \
     (*env)->GetObjectField(env, (this), (fid)) == NULL ? \
-        -1 : (*env)->GetIntField(env, (*env)->GetObjectField(env, (this), (fid)), IO_fd_fdID)
+        -1 : JDK_FD_GET(env, (*env)->GetObjectField(env, (this), (fid)))
 
 #define ASSIGN_FD(fd, this, fid) \
     do { \
         fd = (*env)->GetObjectField(env, (this), (fid)) == NULL ? \
-            -1 : (*env)->GetIntField(env, (*env)->GetObjectField(env, (this), (fid)), IO_fd_fdID); \
+            -1 : JDK_FD_GET(env, (*env)->GetObjectField(env, (this), (fid))); \
     } while(0)
 
 #define VALID_FD(fd) (fd != -1)
@@ -58,7 +68,7 @@
 /*
  * Macros to set/get fd when inside java.io.FileDescriptor
  */
-#define THIS_FD(obj) (*env)->GetIntField(env, obj, IO_fd_fdID)
+#define THIS_FD(obj) JDK_FD_GET(env, obj)
 
 /*
  * Route the routines through HPI

@@ -40,6 +40,8 @@
 #include "zip_util.h"
 #if defined(WIN32) || defined (__WIN32OS2__)
 #include "io_util_md.h"
+#elif defined(__OS2__)
+#include <fcntl.h>
 #endif
 
 #include "java_util_zip_ZipFile.h"
@@ -101,6 +103,9 @@ Java_java_util_zip_ZipFile_open(JNIEnv *env, jclass cls, jstring name,
                 goto finally;
             }
 #else
+#ifdef __OS2__
+            flag |= O_BINARY;
+#endif
             zfd = JVM_Open(path, flag, 0);
 #endif
 

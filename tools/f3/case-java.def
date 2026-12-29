@@ -1,0 +1,9 @@
+LIBRARY java INITINSTANCE TERMINSTANCE
+EXPORTS
+    JDK_GetVersionInfo0 = _JDK_GetVersionInfo0
+    VerifyClassCodesForMajorVersion = _VerifyClassCodesForMajorVersion
+    VerifyClassCodes = _VerifyClassCodes
+    jio_fprintf = _jio_fprintf
+    jio_snprintf = _jio_snprintf
+    GetStringPlatformChars = _GetStringPlatformChars
+    NewStringPlatform = _NewStringPlatform

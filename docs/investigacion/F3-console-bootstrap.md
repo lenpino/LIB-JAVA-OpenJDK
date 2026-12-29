@@ -1,5 +1,8 @@
 # F3 first console bootstrap
 
+The owner approved this first executable candidate and authorized the
+[native startup libraries](F3-native-bootstrap-libraries.md) as the next slice.
+
 On 2026-12-29 the native launcher started the frozen F2 Client JVM on
 ArcaOS x86, OS/2 revision 14.103. This is the first executable slice of
 stage two. It uses the existing compatibility copies of `java.dll`,
