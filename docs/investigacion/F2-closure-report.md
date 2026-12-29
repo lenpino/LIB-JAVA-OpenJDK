@@ -1,13 +1,14 @@
 # F2 HotSpot Core closure report
 
 **Status: the final build, audit and regression are approved. The candidate is
-frozen. Formal closure awaits the strict loader test on ArcaOS.**
+frozen. Formal closure awaits the strict loader test.**
 
 ## Scope and acceptance
 
 The owner approved the final build, audit and regression on 2026-12-28 and
 froze the candidate source and binary. Formal F2 closure requires a successful
-standalone load on ArcaOS whose effective loader paths cannot resolve Odin.
+standalone load on ArcaOS or eComStation whose effective loader paths cannot
+resolve Odin. The owner approved eComStation for this gate.
 F3 remains frozen until the owner approves F2 closure.
 
 CDS archive creation, startup with required sharing and SMP with required
@@ -124,14 +125,39 @@ The Java workload uses the isolated compatibility JRE to exercise the native
 JVM through the launcher and JNI.
 [Loader evidence and framework](F2-odin-residual-dependencies.md#f2-closure-verification)
 
-The VirtualBox inventory has one registered eComStation guest and supports a
-dedicated ArcaOS x86 guest. The owner prefers a fresh ArcaOS installation for
+The packaged strict test on the original eComStation RC6a installation
+reported OS/2 4.50 revision 14.097. The boot `LIBPATH` included
+`C:\ODIN\SYSTEM32`. The six Odin lookups resolved there with return code 0,
+and the package reported `F2 STRICT LOAD FAILED` before trying to load
+`JVM.DLL`. The environment and failure captures are in the private evidence
+archive under `ecs-oldpc-control/` with `SHA256SUMS`.
+
+Before the validation clone was created, the VirtualBox inventory contained
+one registered eComStation guest. The host supports a dedicated ArcaOS x86
+guest. The owner prefers a fresh ArcaOS installation for
 the permanent test environment and accepts a full clone of a suitable ArcaOS
 installation. The checked inventory contains neither ArcaOS installation media
-nor a bootable ArcaOS guest. Strict acceptance requires the Odin absence probe
-and the positive isolated LX load to pass in the same ArcaOS guest. Preserve
+nor a bootable ArcaOS guest. The approved eComStation guest is eligible for
+the same gate. A dedicated linked clone, `OpenJDK F2 eComStation`, was created
+from an existing OldPC snapshot. Strict acceptance requires the Odin absence
+probe and the positive isolated LX load to pass in the same guest. Preserve
 the tested guest as the baseline for later native runtime work.
 [Permanent VM assessment](F2-odin-residual-dependencies.md#permanent-native-test-vm-evaluation)
+
+In the clone, the boot `LIBPATH` was changed to omit `C:\ODIN\SYSTEM32`
+and the original configuration was backed up. The recovery console booted
+with the revised `CONFIG.SYS`. The test session recorded `LIBPATHSTRICT=T`,
+`BEGINLIBPATH=S:\;` and an empty `ENDLIBPATH`. Both the captured and direct
+invocations of the packaged script displayed the ISO manifest and stopped
+before reporting a loader verdict. The captured `STRICT.LOG` was empty.
+The partial records are in the private evidence archive under
+`ecs-clone-recovery-console/` with `SHA256SUMS`. The maintenance desktop
+boot stalled after its driver messages and provided no command session.
+The ten package files were copied from the ISO to the clone's hard disk. The
+byte comparison did not complete successfully, and the diagnostic invocation
+of `LOADJVM.EXE` from disk gave no result. That attempt provides no candidate
+validation. The maintenance and disk captures are in
+`ecs-clone-environment-checks/` with `SHA256SUMS`.
 
 Record the guest release, the active boot `LIBPATH` and the test session's
 `BEGINLIBPATH`, `ENDLIBPATH` and `LIBPATHSTRICT`. Run `F2RUN.CMD` from the
@@ -152,8 +178,8 @@ those two transferred files.
 
 The ISO manifest records the JVM, both native probes and their kLIBC and GCC
 runtime files. The hash of `JVM.DLL` extracted from the ISO matches the frozen
-candidate. The strict probe has still to pass on ArcaOS with Odin absent from
-the effective loader paths.
+candidate. The strict probe has still to pass with Odin absent from the
+effective loader paths.
 
 ## Evidence hashes
 
@@ -171,4 +197,6 @@ the effective loader paths.
 | Product fatal reporters report | `53ad2d8ba54add75aad3c639e4a02311e13a42248dbae9363ff7d412cabf0232` |
 | Instrumented fatal reporters report | `f9b47173f8d0af9a9570080d2c0433d8678f761c16af979167f0a18fec357d07` |
 | Strict loader control log | `de2e6420f364f3f007e2b7536c5fc4d513cf4ce97da7add25fb0d4c8bc9b25cb` |
+| eComStation control environment capture | `5fbcac7105e7c37867fcd36d9709a295d570a6771a0ecc8370fcdb3bdf2663fc` |
+| eComStation control failure capture | `a0a99e252e1379c17839df2327c670d3226db38cf336fb1636a863dfd62dd503` |
 | Strict test ISO | `40f54699e31e7f34cf13e36cddff15805d0794bbd004ea14d334a82c0a8358e1` |
