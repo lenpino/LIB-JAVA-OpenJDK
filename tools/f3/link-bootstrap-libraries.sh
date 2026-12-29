@@ -19,7 +19,7 @@ flags=(-O2 -Wall -Wno-unused -Werror=implicit-function-declaration -Zomf -fgnu89
        -DOS2EMX_PLAIN_CHAR -D_LITTLE_ENDIAN -D_EMX_SOURCE -D_LARGEFILE_SOURCE -D_FILE_OFFSET_BITS=64
        "-I$staged/os2/javavm/export" "-I$src/share/javavm/export" "-I$src/windows/javavm/export"
        "-I$shared/common" "-I$src/windows/native/common" "-I$shared/java/lang"
-       "-I$shared/java/io" "-I$solaris/java/io")
+       "-I$shared/java/io" "-I$solaris/java/io" "-I$src/solaris/native/java/util")
 cd "$out"
 
 case ${4:-all} in all|java|zip) ;; *) exit 2 ;; esac
@@ -28,13 +28,13 @@ if [[ ${4:-all} != zip ]]; then
     java_objects_reported=()
     for obj in "$java"/obj/*.obj; do
         case ${obj##*/} in
-            *[Mm][Dd].obj|Win32ErrorMode.obj|WindowsPreferences.obj|WinCAPISeedGenerator.obj|TimeZone.obj|logging.obj|io_util.obj|FileInputStream.obj|RandomAccessFile.obj) ;;
+            *[Mm][Dd].obj|Win32ErrorMode.obj|WindowsPreferences.obj|WinCAPISeedGenerator.obj|logging.obj|io_util.obj|FileInputStream.obj|RandomAccessFile.obj) ;;
             *) java_objects+=("$obj") ;;
         esac
     done
     for source in "$os2/common/jdk_util_md.c" "$os2/java/lang/bootstrap_md.c" \
-                  "$os2/java/io/FileDescriptor_bootstrap.c" "$shared"/java/io/{io_util,FileInputStream,RandomAccessFile}.c \
-                  "$solaris"/java/io/{io_util_md,FileInputStream_md,FileOutputStream_md,RandomAccessFile_md}.c; do
+                  "$os2/java/io/FileSystem_md.c" "$os2/java/util/TimeZone_md.c" "$shared"/java/io/{io_util,FileInputStream,RandomAccessFile}.c \
+                  "$solaris"/java/io/{io_util_md,FileDescriptor_md,FileInputStream_md,FileOutputStream_md,RandomAccessFile_md}.c; do
         name=${source##*/}
         gcc "${flags[@]}" "-I$java/CClassHeaders" -c "$source" -o "${name%.c}.obj"
         java_objects_reported+=("${name%.c}.obj")

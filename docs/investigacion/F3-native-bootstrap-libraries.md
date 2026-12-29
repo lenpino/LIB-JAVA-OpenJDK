@@ -1,5 +1,8 @@
 # F3 native console startup libraries
 
+**Status: native startup increment approved. Strict eComStation accreditation
+remains open independently of the [file and SDK increment](F3-console-files-and-tools.md).**
+
 The owner approved the [first executable candidate](F3-console-bootstrap.md)
 and prioritized removing Odin from the `java.dll` and `jzip.dll` startup
 paths. This slice retains the frozen F2 JVM and the GA5 Java class library.
