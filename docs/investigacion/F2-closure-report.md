@@ -159,6 +159,13 @@ of `LOADJVM.EXE` from disk gave no result. That attempt provides no candidate
 validation. The maintenance and disk captures are in
 `ecs-clone-environment-checks/` with `SHA256SUMS`.
 
+An authenticated SSH session on the current OldPC installation confirmed
+OS/2 4.50 revision 14.097 after the owner started its SSH service. A second
+linked clone was taken from a live snapshot of that installation. The clone
+reached the boot manager and stalled before an interactive session during
+separate boots with NAT and with the network adapter disabled. The loader
+test on that clone remains pending.
+
 Record the guest release, the active boot `LIBPATH` and the test session's
 `BEGINLIBPATH`, `ENDLIBPATH` and `LIBPATHSTRICT`. Run `F2RUN.CMD` from the
 mounted `F2LOAD` disc and retain the console result, `C:\F2AUDIT\STRICT.LOG`
