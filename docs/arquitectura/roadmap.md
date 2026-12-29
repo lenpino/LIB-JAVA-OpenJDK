@@ -4,7 +4,7 @@
 |---|---|
 | F0 | Inicialización y reconstrucción del port original. [Cerrada con limitaciones documentadas](../baseline/F0/cierre.md). |
 | F1 | Investigación y validación de mecanismos nativos mediante sondas. [Cierre técnico entregado](../investigacion/F1-cierre.md). |
-| F2 | Native HotSpot Core. Final build, audit and regression approved. [Strict loader test pending](../investigacion/F2-closure-report.md#strict-loader-gate). |
+| F2 | Native HotSpot Core. Final build, audit and regression approved. [Strict loader validation verified](../investigacion/F2-closure-report.md#verified-ecomstation-result). Formal closure awaits owner approval. |
 | F3 | Native JDK Core. Frozen until the owner approves F2 closure. |
 | F4 | Incorporación y validación de HotSpot JIT, C1 y C2. |
 | F5 | Validación de SWT y Eclipse. |

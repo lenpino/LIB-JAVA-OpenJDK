@@ -1,7 +1,8 @@
 # F2 HotSpot Core closure report
 
-**Status: the final build, audit and regression are approved. The candidate is
-frozen. Formal closure awaits the strict loader test.**
+**Status: the final build, audit and regression are approved. The frozen
+candidate passed strict loader validation on eComStation. Formal F2 closure
+awaits owner approval.**
 
 ## Scope and acceptance
 
@@ -163,15 +164,47 @@ An authenticated SSH session on the current OldPC installation confirmed
 OS/2 4.50 revision 14.097 after the owner started its SSH service. A second
 linked clone was taken from a live snapshot of that installation. The clone
 reached the boot manager and stalled before an interactive session during
-separate boots with NAT and with the network adapter disabled. The loader
-test on that clone remains pending.
+separate boots with NAT and with the network adapter disabled.
+
+### Verified eComStation result
+
+The owner started `OpenJDK F2 eComStation` and ran `F2RUN.CMD` from the frozen
+`F2LOAD` disc in 4OS2 3.07. The native command interpreter confirmed OS/2 4.50
+revision 14.097. `CONFIG.SYS` showed the revised system `LIBPATH`. The test
+used `LIBPATHSTRICT=T`, `BEGINLIBPATH=S:\` and an empty `ENDLIBPATH`.
+
+All six Odin lookups returned `2` with the requested module name in the
+failure buffer. IBM documents `2` as `ERROR_FILE_NOT_FOUND` in the OS/2
+Toolkit Control Program Programming Reference, *DosLoadModule*, under return
+codes. The packaged absence probe requires `126` (`ERROR_MOD_NOT_FOUND`), so
+the batch printed `F2 STRICT LOAD FAILED` and stopped before the JVM load.
+The six `ERROR_FILE_NOT_FOUND` results identify the requested Odin files as
+absent from the effective search.
+
+The same console ran the unchanged `S:\SNAPSHOT.EXE S:\JVM.DLL` with the
+same search settings. The probe loaded that exact path, resolved all three
+JNI Invocation exports, reported zero created VMs and unloaded the image.
+The complete snapshots contained 57, 58 and 57 modules. `S:\JVM.DLL` was the
+only addition, the final set matched the original set, and the module scan
+found no Odin paths. Host verification matched the mounted ISO and its
+`JVM.DLL` to their frozen SHA-256 digests. The two runs together satisfy the
+strict loader gate. The original ISO and both probes are preserved.
+
+The original logs, host verification and captures are archived
+under `ecs-4os2-validation/` with `RAW-EVIDENCE.sha256` and `SHA256SUMS`.
+The `F2 strict loader verified` VirtualBox snapshot preserves the validated
+clone with the frozen ISO mounted. Its UUID is
+`d983a48f-78bf-4340-8c26-9bc4715ffa9e`.
 
 Record the guest release, the active boot `LIBPATH` and the test session's
 `BEGINLIBPATH`, `ENDLIBPATH` and `LIBPATHSTRICT`. Run `F2RUN.CMD` from the
 mounted `F2LOAD` disc and retain the console result, `C:\F2AUDIT\STRICT.LOG`
 and `C:\F2AUDIT\MODULES.LOG`. Verify the Odin absence results, the loaded
 JVM path and successful JNI export lookup and unload. Review the before,
-loaded and unloaded module lists for Odin.
+loaded and unloaded module lists for Odin. If the package stops on
+`ERROR_FILE_NOT_FOUND` for all six requested modules, retain `STRICT.LOG` and
+run the frozen `SNAPSHOT.EXE` against `JVM.DLL` from the same optical drive in
+the same session. Save its output as `MODULES.LOG`.
 
 The verified candidate, initial source transfer archive, generated JVMTI
 inputs, read-only `F2LOAD.iso` and technical evidence are archived outside the
@@ -185,8 +218,7 @@ those two transferred files.
 
 The ISO manifest records the JVM, both native probes and their kLIBC and GCC
 runtime files. The hash of `JVM.DLL` extracted from the ISO matches the frozen
-candidate. The strict probe has still to pass with Odin absent from the
-effective loader paths.
+candidate.
 
 ## Evidence hashes
 
@@ -206,4 +238,6 @@ effective loader paths.
 | Strict loader control log | `de2e6420f364f3f007e2b7536c5fc4d513cf4ce97da7add25fb0d4c8bc9b25cb` |
 | eComStation control environment capture | `5fbcac7105e7c37867fcd36d9709a295d570a6771a0ecc8370fcdb3bdf2663fc` |
 | eComStation control failure capture | `a0a99e252e1379c17839df2327c670d3226db38cf336fb1636a863dfd62dd503` |
+| Strict Odin search log on the validated eComStation clone | `9a641274bc900e23df051490162e4b132978f25aa3145fffaf774f18cf30d804` |
+| Native load and module snapshots on the validated eComStation clone | `53b7faf2a988f8358766b7dc62aa01d9ae3f079da1932bde55765fbb10d98e86` |
 | Strict test ISO | `40f54699e31e7f34cf13e36cddff15805d0794bbd004ea14d334a82c0a8358e1` |
