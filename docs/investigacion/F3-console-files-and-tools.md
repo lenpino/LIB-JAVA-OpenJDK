@@ -79,15 +79,62 @@ and formatting. Signing and provider entropy remain under their existing
 acceptance criteria.
 
 The instrumented file fixture compiled and its launch was dispatched with
-a 30-second watchdog. SSH timed out before the trace and watchdog status
-could be retrieved. The latest run has no recorded application timeout and
-identifies no blocked operation. The transport interruption establishes no
-cause. The next file diagnostic is to recover the guest trace and watchdog
-status, then compare the identified operation with the platform references
-before changing it. F3-A04 and strict eComStation accreditation remain open.
+a 30-second watchdog. SSH stopped responding before the logs could be
+retrieved. The owner confirmed that the physical ArcaOS console was frozen
+on the screen saver and required a forced reboot. The trace and watchdog
+status files existed after reboot and both were empty. The records
+establish a host hang during the test window. They provide no persisted
+checkpoint, watchdog verdict or evidence identifying a specific operation.
+The physical-host file test is paused. Preserve the candidate and compare
+any operation identified in a future diagnostic with the Windows, Linux
+and Solaris references before changing it. F3-A04 and strict eComStation
+accreditation remain open.
 [Acceptance matrix](../especificaciones/F3-console-jdk-acceptance.md)
 
 The rerun evidence is retained separately in
 `LIB-JAVA-OpenJDK-F3-evidence/console-files-tools-rerun-20261229`. The
 previous candidate archive and the frozen F2 artifacts remain available
 under their original manifests.
+
+## Isolated file operations after the host hang
+
+The diagnostic streamed its checkpoints to macOS. Startup, directory
+creation, directory attributes and listing, exclusive file creation,
+write access, an ordinary write and stream closure passed in separate
+processes. The first blocked call was `FileDescriptor.sync()`. The
+watchdog recorded its 15-second deadline and terminated the Java process.
+That run retained SSH access and does not establish the cause of the
+earlier host-wide freeze.
+
+Solaris exposes the integer descriptor and calls `JVM_Sync`. Linux
+selects the Solaris native source. Windows dispatches native handles to
+`FlushFileBuffers`. IBM Control Program documentation describes
+`DosResetBuffer` as the per-handle buffer flush for OS/2. The independent
+kLIBC `fsync` control wrote one file and returned 0. The native OS/2 JDK
+now calls `fsync` on the kLIBC descriptor and preserves
+`SyncFailedException` on failure. A separate SDK copy passed the Java
+sync test with the frozen F2 JVM. The LX table replaced `JVM_Sync` with
+`LIBC063` ordinal 779 (`__std_fsync`) and retained the five native module
+imports. [Solaris descriptor](../../openjdk/jdk/src/solaris/native/java/io/FileDescriptor_md.c) ·
+[Linux source selection](../../openjdk/jdk/make/common/Defs-linux.gmk) ·
+[Windows handle sync](../../openjdk/jdk/src/windows/native/java/io/io_util_md.c)
+
+The broader file fixture passed the stream checks through append and read,
+then reached a separate watchdog deadline in the random-access block.
+Per-process probes passed opening, seeking, writing and querying position
+and length. The truncation probe reached `RandomAccessFile.setLength(3)`.
+SSH stopped responding after its entry marker and before its completion
+marker or watchdog result. The independent kLIBC truncation control could
+not be started over SSH. Solaris and Linux delegate file resizing to
+`JVM_SetLength`; Windows uses `SetFilePointer` and `SetEndOfFile` for
+native handles. The shared Java native path adjusts the file position
+after resizing. The diagnostic establishes the Java operation active at
+the transport interruption. It provides no post-call checkpoint or proof
+of the cause of the transport interruption. Preserve the original and
+sync-corrected candidates separately. The full F3-A04 case remains open.
+[Shared resize path](../../openjdk/jdk/src/share/native/java/io/RandomAccessFile.c) ·
+[Solaris file I/O bindings](../../openjdk/jdk/src/solaris/native/java/io/io_util_md.h) ·
+[Windows handle resize](../../openjdk/jdk/src/windows/native/java/io/io_util_md.c)
+
+Evidence is retained in
+`LIB-JAVA-OpenJDK-F3-evidence/console-file-steps-20261229`.

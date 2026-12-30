@@ -29,6 +29,10 @@
 
 #include "java_io_FileDescriptor.h"
 
+#ifdef __OS2__
+#include <unistd.h>
+#endif
+
 /*******************************************************************/
 /*  BEGIN JNI ********* BEGIN JNI *********** BEGIN JNI ************/
 /*******************************************************************/
@@ -52,7 +56,13 @@ Java_java_io_FileDescriptor_initIDs(JNIEnv *env, jclass fdClass) {
 JNIEXPORT void JNICALL
 Java_java_io_FileDescriptor_sync(JNIEnv *env, jobject this) {
     int fd = (*env)->GetIntField(env, this, IO_fd_fdID);
-    if (JVM_Sync(fd) == -1) {
+#ifdef __OS2__
+    /* The native console profile owns a kLIBC file descriptor. */
+    int result = fsync(fd);
+#else
+    int result = JVM_Sync(fd);
+#endif
+    if (result == -1) {
         JNU_ThrowByName(env, "java/io/SyncFailedException", "sync failed");
     }
 }
