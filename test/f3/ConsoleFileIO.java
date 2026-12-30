@@ -58,9 +58,19 @@ public final class ConsoleFileIO {
                 random.seek(2);
                 random.write(8);
                 require(random.getFilePointer() == 3 && random.length() == 5, "seek and length");
+                random.seek(5);
                 random.setLength(3);
+                require(random.getFilePointer() == 3 && random.length() == 3,
+                        "truncate and clamp position");
                 random.seek(2);
                 require(random.read() == 8 && random.read() == -1, "truncate and readback");
+                random.seek(1);
+                random.setLength(5);
+                require(random.getFilePointer() == 1 && random.length() == 5,
+                        "extend and preserve position");
+                random.seek(3);
+                require(random.read() == 0 && random.read() == 0, "zero fill on extension");
+                random.setLength(3);
             } finally {
                 random.close();
             }

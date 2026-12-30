@@ -138,3 +138,25 @@ sync-corrected candidates separately. The full F3-A04 case remains open.
 
 Evidence is retained in
 `LIB-JAVA-OpenJDK-F3-evidence/console-file-steps-20261229`.
+
+## Native truncation and file regression
+
+On 2026-12-30 the independent kLIBC control reduced a six-byte file to
+three bytes, retained its descriptor position and confirmed an eight-byte
+`off_t`. The OS/2 console JDK now uses `ftruncate` for the resize itself.
+The shared `RandomAccessFile` code still adjusts the Java file position
+and reports I/O exceptions. The LX import table replaced `JVM_SetLength`
+with `LIBC063` ordinal 783 (`__std_ftruncate`). The five native module
+imports and the frozen F2 JVM hash were verified.
+
+The traced and plain `ConsoleFileIO` runs each exited 0 on ArcaOS. The
+expanded fixture also exited 0. It verified position clamping after
+truncation, preserved position after extension and read back the new
+zero-filled bytes. The loaded module snapshots recorded 22 modules after
+VM initialization, with no Odin modules. These results cover the
+`java.io` regression fixture. The cross-API, concurrent-close and other
+remaining F3-A04 acceptance cases stay open.
+
+The control, expanded fixture logs, rebuilt `java.dll` and source inputs
+are archived separately in
+`LIB-JAVA-OpenJDK-F3-evidence/console-file-resize-20261230`.

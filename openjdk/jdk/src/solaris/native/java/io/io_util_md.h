@@ -26,6 +26,10 @@
 #include "jni.h"
 #include "jni_util.h"
 
+#ifdef __OS2__
+#include <unistd.h>
+#endif
+
 /*
  * Macros to use the right data type for file descriptors
  */
@@ -61,14 +65,19 @@
 #define THIS_FD(obj) (*env)->GetIntField(env, obj, IO_fd_fdID)
 
 /*
- * Route the routines through HPI
+ * Operations on the platform file descriptor
  */
 #define IO_Write JVM_Write
 #define IO_Sync JVM_Sync
 #define IO_Read JVM_Read
 #define IO_Lseek JVM_Lseek
 #define IO_Available JVM_Available
+#ifdef __OS2__
+/* The native console profile owns a kLIBC file descriptor. */
+#define IO_SetLength ftruncate
+#else
 #define IO_SetLength JVM_SetLength
+#endif
 
 /*
  * On Solaris, the handle field is unused
