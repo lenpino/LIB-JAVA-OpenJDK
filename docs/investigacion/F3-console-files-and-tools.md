@@ -160,3 +160,61 @@ remaining F3-A04 acceptance cases stay open.
 The control, expanded fixture logs, rebuilt `java.dll` and source inputs
 are archived separately in
 `LIB-JAVA-OpenJDK-F3-evidence/console-file-resize-20261230`.
+
+## Regular-file channels and offsets
+
+The owner approved the native `RandomAccessFile.setLength()` correction.
+The separate Java offset probe sought to 2,147,483,685, 4,294,967,333
+and 8,589,934,629 on ArcaOS. Each position round-tripped, reading there
+returned EOF and the original one-byte file retained its size and content.
+Together with the eight-byte `off_t` check, this establishes large
+seek offsets without allocating a multi-gigabyte test file.
+
+The [isolated channel build](../../tools/f3/link-file-channel.sh) selects
+the Solaris-derived regular-file dispatcher and utilities, with kLIBC
+read, write, seek, resize and force operations. Compile and stage
+`sun.nio.ch.Util`, `sun.nio.ch.FileChannelImpl` and the Solaris
+`sun.nio.ch.FileKey`, including their generated inner classes, alongside
+the resulting `jnio.dll` in the native SDK copy. OS/2 regular channels load
+`jnio` directly. Their startup has no eager `jnet` requirement.
+
+The ArcaOS cases cover regular file position and size shared across
+`java.io` and NIO, direct-buffer positioned I/O, short reads, EOF, append,
+truncation and force, drive-relative paths, inherited standard input and
+descriptor retirement on channel close. The interruption case starts
+with the Java thread already interrupted and confirms the channel and
+descriptor close. A delayed-writer control exercised both close and interruption while a
+read was pending on inherited standard input. In each case the caller
+returned but the read still waited about 3.5 seconds and then consumed
+the byte released by the writer. Both cases failed with exit 1. This
+reproduces the previously recorded limitation of anonymous pipes. The
+qualified named-pipe cancellation protocol is the existing reference
+for a backend that can retire an in-flight operation before closing its
+handle. F3-A04 remains open for these cases. The sequential positioned
+cases do not qualify concurrent access across a shared descriptor. Upstream LIBCx documents that the kLIBC
+`pread`/`pwrite` fallback does not make the seek-and-I/O sequence atomic.
+[Channel fixture](../../test/f3/ConsoleFileChannels.java) ·
+[F2 pipe cancellation results](F2-process-named-pipes.md) ·
+[LIBCx positioned I/O notes](https://github.com/bitwiseworks/libcx#libcx---klibc-extension-library)
+
+## File mapping qualification
+
+The [mapping fixture](../../test/f3/ConsoleFileMappings.java) passed on
+the macOS reference JVM. It checks read-only protection, shared
+persistence after `force()`, private write isolation, unaligned offsets,
+unchanged channel position and mapping access on a worker after channel
+close. This does not qualify the OS/2 mapping backend.
+
+The installed `LIBCX0.DLL` exports `mmap`, `msync`, `munmap`,
+`__init_app` and `_beginthread`. Its development headers were absent in
+the inspected system include path. LIBCx requires its exception handler
+on the launcher and every mapping-accessing thread. The frozen
+JVM's Java-worker route has no verified installation of that handler.
+The regular-file OS/2 build reports mapping unavailable before extending
+the file. The ArcaOS guard test confirmed that rejecting the map preserves
+file size and channel position.
+F3-A05 remains open for mappings, and the F0 mapping failure remains the
+historical control. [LIBCx mapping requirements](https://github.com/bitwiseworks/libcx#notes-on-mmap-usage)
+
+The separate evidence archive is
+`LIB-JAVA-OpenJDK-F3-evidence/console-channel-20261230`.

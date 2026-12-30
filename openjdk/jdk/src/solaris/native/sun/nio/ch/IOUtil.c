@@ -25,6 +25,10 @@
 
 #include <sys/types.h>
 #include <string.h>
+#ifdef __OS2__
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 #include "jni.h"
 #include "jni_util.h"
 #include "jvm.h"

@@ -29,6 +29,11 @@
 #include "nio.h"
 #include "nio_util.h"
 #include "sun_nio_ch_FileKey.h"
+#ifdef __OS2__
+#include <sys/stat.h>
+#define stat64 stat
+#define fstat64 fstat
+#endif
 
 static jfieldID key_st_dev;    /* id for FileKey.st_dev */
 static jfieldID key_st_ino;    /* id for FileKey.st_ino */

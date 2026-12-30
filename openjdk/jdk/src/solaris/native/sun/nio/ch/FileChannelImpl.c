@@ -27,13 +27,32 @@
 #include "jni_util.h"
 #include "jvm.h"
 #include "jlong.h"
+#ifndef __OS2__
 #include <sys/mman.h>
+#endif
 #include <sys/stat.h>
 #include "sun_nio_ch_FileChannelImpl.h"
+#ifdef __linux__
 #include "java_lang_Integer.h"
+#endif
 #include "nio.h"
 #include "nio_util.h"
+#ifdef __OS2__
+#include <unistd.h>
+#include <fcntl.h>
+/* _FILE_OFFSET_BITS=64 selects the kLIBC large-file interfaces. */
+#define ftruncate64 ftruncate
+#define lseek64 lseek
+#define stat64 stat
+#define fstat64 fstat
+#define flock64 flock
+#define off64_t off_t
+#define F_SETLK64 F_SETLK
+#define F_SETLKW64 F_SETLKW
+typedef char os2_file_channel_requires_64_bit_off_t[sizeof(off_t) == 8 ? 1 : -1];
+#else
 #include <dlfcn.h>
+#endif
 
 static jfieldID chan_fd;        /* jobject 'fd' in sun.io.FileChannelImpl */
 
@@ -64,7 +83,11 @@ sendfile64_func* my_sendfile64_func = NULL;
 JNIEXPORT jlong JNICALL
 Java_sun_nio_ch_FileChannelImpl_initIDs(JNIEnv *env, jclass clazz)
 {
+#ifdef __OS2__
+    jlong pageSize = 0;
+#else
     jlong pageSize = sysconf(_SC_PAGESIZE);
+#endif
     chan_fd = (*env)->GetFieldID(env, clazz, "fd", "Ljava/io/FileDescriptor;");
 
 #ifdef __solaris__
@@ -96,6 +119,10 @@ JNIEXPORT jlong JNICALL
 Java_sun_nio_ch_FileChannelImpl_map0(JNIEnv *env, jobject this,
                                      jint prot, jlong off, jlong len)
 {
+#ifdef __OS2__
+    JNU_ThrowIOException(env, "OS/2 file mappings require a qualified mapping backend");
+    return IOS_THROWN;
+#else
     void *mapAddress = 0;
     jobject fdo = (*env)->GetObjectField(env, this, chan_fd);
     jint fd = fdval(env, fdo);
@@ -130,6 +157,7 @@ Java_sun_nio_ch_FileChannelImpl_map0(JNIEnv *env, jobject this,
     }
 
     return ((jlong) (unsigned long) mapAddress);
+#endif
 }
 
 
@@ -137,10 +165,15 @@ JNIEXPORT jint JNICALL
 Java_sun_nio_ch_FileChannelImpl_unmap0(JNIEnv *env, jobject this,
                                        jlong address, jlong len)
 {
+#ifdef __OS2__
+    JNU_ThrowIOException(env, "OS/2 file mappings require a qualified mapping backend");
+    return IOS_THROWN;
+#else
     void *a = (void *)jlong_to_ptr(address);
     return handle(env,
                   munmap(a, (size_t)len),
                   "Unmap failed");
+#endif
 }
 
 
@@ -161,11 +194,15 @@ Java_sun_nio_ch_FileChannelImpl_force0(JNIEnv *env, jobject this,
     jint fd = fdval(env, fdo);
     int result = 0;
 
+#ifdef __OS2__
+    result = fsync(fd);
+#else
     if (md == JNI_FALSE) {
         result = fdatasync(fd);
     } else {
         result = fsync(fd);
     }
+#endif
     return handle(env, result, "Force failed");
 }
 
@@ -215,6 +252,9 @@ Java_sun_nio_ch_FileChannelImpl_transferTo0(JNIEnv *env, jobject this,
                                             jlong position, jlong count,
                                             jint dstFD)
 {
+#ifdef __OS2__
+    return IOS_UNSUPPORTED;
+#endif
 #ifdef __linux__
     jlong max = (jlong)java_lang_Integer_MAX_VALUE;
     jlong n;

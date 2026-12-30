@@ -356,9 +356,10 @@ class Util {
             boolean isOS2 = java.security.AccessController.doPrivileged(
                 new sun.security.action.GetPropertyAction("os.name")).
                     startsWith("OS/2");
-            java.security.AccessController.doPrivileged(
-                new sun.security.action.LoadLibraryAction(isOS2 ? "jnet"
-                                                                : "net"));
+            if (!isOS2) {
+                java.security.AccessController.doPrivileged(
+                    new sun.security.action.LoadLibraryAction("net"));
+            }
             java.security.AccessController.doPrivileged(
                 new sun.security.action.LoadLibraryAction(isOS2 ? "jnio"
                                                                 : "nio"));

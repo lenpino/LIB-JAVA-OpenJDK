@@ -29,7 +29,15 @@
 #include "jlong.h"
 #include "sun_nio_ch_FileDispatcher.h"
 #include <sys/types.h>
+#ifdef __OS2__
+#include <unistd.h>
+/* The native build selects 64-bit off_t in the kLIBC interfaces. */
+#define pread64 pread
+#define pwrite64 pwrite
+typedef char os2_pread_requires_64_bit_off_t[sizeof(off_t) == 8 ? 1 : -1];
+#else
 #include <sys/socket.h>
+#endif
 #include <fcntl.h>
 #include <sys/uio.h>
 #include "nio_util.h"
@@ -42,6 +50,7 @@ static int preCloseFD = -1;     /* File descriptor to which we dup other fd's
 JNIEXPORT void JNICALL
 Java_sun_nio_ch_FileDispatcher_init(JNIEnv *env, jclass cl)
 {
+#ifndef __OS2__
     int sp[2];
     if (socketpair(PF_UNIX, SOCK_STREAM, 0, sp) < 0) {
         JNU_ThrowIOExceptionWithLastError(env, "socketpair failed");
@@ -49,6 +58,7 @@ Java_sun_nio_ch_FileDispatcher_init(JNIEnv *env, jclass cl)
     }
     preCloseFD = sp[0];
     close(sp[1]);
+#endif
 }
 
 JNIEXPORT jint JNICALL

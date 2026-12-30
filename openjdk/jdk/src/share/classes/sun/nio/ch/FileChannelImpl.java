@@ -756,6 +756,10 @@ public class FileChannelImpl
         if (!readable)
             throw new NonReadableChannelException();
 
+        // A backend without a mapping granularity cannot map or extend the file.
+        if (allocationGranularity <= 0)
+            throw new IOException("File mapping is unavailable on this platform");
+
         long addr = -1;
         int ti = -1;
         try {
