@@ -31,9 +31,11 @@
 #include <sys/types.h>
 #ifdef __OS2__
 #include <unistd.h>
-/* The native build selects 64-bit off_t in the kLIBC interfaces. */
-#define pread64 pread
-#define pwrite64 pwrite
+/* Bind these names explicitly to LIBCX0 in the OS/2 module definition. */
+extern ssize_t os2_libcx_pread(int, void *, size_t, off_t);
+extern ssize_t os2_libcx_pwrite(int, const void *, size_t, off_t);
+#define pread64 os2_libcx_pread
+#define pwrite64 os2_libcx_pwrite
 typedef char os2_pread_requires_64_bit_off_t[sizeof(off_t) == 8 ? 1 : -1];
 #else
 #include <sys/socket.h>
@@ -41,6 +43,9 @@ typedef char os2_pread_requires_64_bit_off_t[sizeof(off_t) == 8 ? 1 : -1];
 #include <fcntl.h>
 #include <sys/uio.h>
 #include "nio_util.h"
+#ifdef __OS2__
+#include "nio.h"
+#endif
 
 
 static int preCloseFD = -1;     /* File descriptor to which we dup other fd's
@@ -65,6 +70,10 @@ JNIEXPORT jint JNICALL
 Java_sun_nio_ch_FileDispatcher_read0(JNIEnv *env, jclass clazz,
                              jobject fdo, jlong address, jint len)
 {
+#ifdef __OS2__
+    NIO_FILE_MONITOR(env, fdo, 0, IOS_THROWN);
+#endif
+
     jint fd = fdval(env, fdo);
     void *buf = (void *)jlong_to_ptr(address);
 
@@ -75,6 +84,10 @@ JNIEXPORT jint JNICALL
 Java_sun_nio_ch_FileDispatcher_pread0(JNIEnv *env, jclass clazz, jobject fdo,
                             jlong address, jint len, jlong offset)
 {
+#ifdef __OS2__
+    NIO_FILE_MONITOR(env, fdo, 0, IOS_THROWN);
+#endif
+
     jint fd = fdval(env, fdo);
     void *buf = (void *)jlong_to_ptr(address);
 
@@ -85,6 +98,10 @@ JNIEXPORT jlong JNICALL
 Java_sun_nio_ch_FileDispatcher_readv0(JNIEnv *env, jclass clazz,
                               jobject fdo, jlong address, jint len)
 {
+#ifdef __OS2__
+    NIO_FILE_MONITOR(env, fdo, 0, IOS_THROWN);
+#endif
+
     jint fd = fdval(env, fdo);
     struct iovec *iov = (struct iovec *)jlong_to_ptr(address);
     if (len > 16) {
@@ -97,6 +114,10 @@ JNIEXPORT jint JNICALL
 Java_sun_nio_ch_FileDispatcher_write0(JNIEnv *env, jclass clazz,
                               jobject fdo, jlong address, jint len)
 {
+#ifdef __OS2__
+    NIO_FILE_MONITOR(env, fdo, 0, IOS_THROWN);
+#endif
+
     jint fd = fdval(env, fdo);
     void *buf = (void *)jlong_to_ptr(address);
 
@@ -107,6 +128,10 @@ JNIEXPORT jint JNICALL
 Java_sun_nio_ch_FileDispatcher_pwrite0(JNIEnv *env, jclass clazz, jobject fdo,
                             jlong address, jint len, jlong offset)
 {
+#ifdef __OS2__
+    NIO_FILE_MONITOR(env, fdo, 0, IOS_THROWN);
+#endif
+
     jint fd = fdval(env, fdo);
     void *buf = (void *)jlong_to_ptr(address);
 
@@ -117,6 +142,10 @@ JNIEXPORT jlong JNICALL
 Java_sun_nio_ch_FileDispatcher_writev0(JNIEnv *env, jclass clazz,
                                        jobject fdo, jlong address, jint len)
 {
+#ifdef __OS2__
+    NIO_FILE_MONITOR(env, fdo, 0, IOS_THROWN);
+#endif
+
     jint fd = fdval(env, fdo);
     struct iovec *iov = (struct iovec *)jlong_to_ptr(address);
     if (len > 16) {
@@ -136,7 +165,15 @@ static void closeFileDescriptor(JNIEnv *env, int fd) {
 JNIEXPORT void JNICALL
 Java_sun_nio_ch_FileDispatcher_close0(JNIEnv *env, jclass clazz, jobject fdo)
 {
+#ifdef __OS2__
+    NIO_FILE_MONITOR(env, fdo, 1, );
+#endif
+
     jint fd = fdval(env, fdo);
+#ifdef __OS2__
+    if (fd != -1)
+        (*env)->SetIntField(env, fdo, fd_fdID, -1);
+#endif
     closeFileDescriptor(env, fd);
 }
 

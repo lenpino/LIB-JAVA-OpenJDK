@@ -37,7 +37,10 @@
 #include "nio.h"
 #include "nio_util.h"
 
-static jfieldID fd_fdID;        /* for jint 'fd' in java.io.FileDescriptor */
+#ifndef __OS2__
+static
+#endif
+jfieldID fd_fdID;        /* for jint 'fd' in java.io.FileDescriptor */
 
 
 JNIEXPORT void JNICALL

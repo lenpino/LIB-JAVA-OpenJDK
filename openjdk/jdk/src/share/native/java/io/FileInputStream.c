@@ -74,6 +74,10 @@ Java_java_io_FileInputStream_readBytes(JNIEnv *env, jobject this,
 
 JNIEXPORT jlong JNICALL
 Java_java_io_FileInputStream_skip(JNIEnv *env, jobject this, jlong toSkip) {
+#ifdef IO_FILE_MONITOR
+    IO_FILE_MONITOR(env, this, fis_fd, 0, -1);
+#endif
+
     jlong cur = jlong_zero;
     jlong end = jlong_zero;
     FD fd = GET_FD(this, fis_fd);
@@ -91,6 +95,10 @@ Java_java_io_FileInputStream_skip(JNIEnv *env, jobject this, jlong toSkip) {
 
 JNIEXPORT jint JNICALL
 Java_java_io_FileInputStream_available(JNIEnv *env, jobject this) {
+#ifdef IO_FILE_MONITOR
+    IO_FILE_MONITOR(env, this, fis_fd, 0, 0);
+#endif
+
     jlong ret;
     FD fd = GET_FD(this, fis_fd);
     if (!VALID_FD(fd)) {

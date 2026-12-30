@@ -181,6 +181,10 @@ JNIEXPORT jint JNICALL
 Java_sun_nio_ch_FileChannelImpl_truncate0(JNIEnv *env, jobject this,
                                           jobject fdo, jlong size)
 {
+#ifdef __OS2__
+    NIO_FILE_MONITOR(env, fdo, 0, IOS_THROWN);
+#endif
+
     return handle(env,
                   ftruncate64(fdval(env, fdo), size),
                   "Truncation failed");
@@ -191,6 +195,10 @@ JNIEXPORT jint JNICALL
 Java_sun_nio_ch_FileChannelImpl_force0(JNIEnv *env, jobject this,
                                        jobject fdo, jboolean md)
 {
+#ifdef __OS2__
+    NIO_FILE_MONITOR(env, fdo, 0, IOS_THROWN);
+#endif
+
     jint fd = fdval(env, fdo);
     int result = 0;
 
@@ -211,6 +219,10 @@ JNIEXPORT jlong JNICALL
 Java_sun_nio_ch_FileChannelImpl_position0(JNIEnv *env, jobject this,
                                           jobject fdo, jlong offset)
 {
+#ifdef __OS2__
+    NIO_FILE_MONITOR(env, fdo, 0, IOS_THROWN);
+#endif
+
     jint fd = fdval(env, fdo);
     jlong result = 0;
 
@@ -226,6 +238,10 @@ Java_sun_nio_ch_FileChannelImpl_position0(JNIEnv *env, jobject this,
 JNIEXPORT jlong JNICALL
 Java_sun_nio_ch_FileChannelImpl_size0(JNIEnv *env, jobject this, jobject fdo)
 {
+#ifdef __OS2__
+    NIO_FILE_MONITOR(env, fdo, 0, IOS_THROWN);
+#endif
+
     struct stat64 fbuf;
 
     if (fstat64(fdval(env, fdo), &fbuf) < 0)

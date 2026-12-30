@@ -30,6 +30,12 @@
 #include <unistd.h>
 #endif
 
+#ifdef __OS2__
+#include "file_descriptor_monitor.h"
+#define IO_FILE_MONITOR(env, self, fid, closing, error_result) \
+    OS2_FILE_MONITOR(env, (*env)->GetObjectField(env, self, fid), IO_fd_fdID, closing, error_result)
+#endif
+
 /*
  * Macros to use the right data type for file descriptors
  */

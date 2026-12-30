@@ -61,6 +61,10 @@ fileOpen(JNIEnv *env, jobject this, jstring path, jfieldID fid, int flags)
 void
 fileClose(JNIEnv *env, jobject this, jfieldID fid)
 {
+#ifdef __OS2__
+    IO_FILE_MONITOR(env, this, fid, 1, );
+#endif
+
     FD fd = GET_FD(this, fid);
     if (fd == -1) {
         return;

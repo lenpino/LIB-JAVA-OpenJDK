@@ -87,6 +87,10 @@ Java_java_io_RandomAccessFile_writeBytes(JNIEnv *env,
 
 JNIEXPORT jlong JNICALL
 Java_java_io_RandomAccessFile_getFilePointer(JNIEnv *env, jobject this) {
+#ifdef IO_FILE_MONITOR
+    IO_FILE_MONITOR(env, this, raf_fd, 0, -1);
+#endif
+
     FD fd;
     jlong ret;
 
@@ -103,6 +107,10 @@ Java_java_io_RandomAccessFile_getFilePointer(JNIEnv *env, jobject this) {
 
 JNIEXPORT jlong JNICALL
 Java_java_io_RandomAccessFile_length(JNIEnv *env, jobject this) {
+#ifdef IO_FILE_MONITOR
+    IO_FILE_MONITOR(env, this, raf_fd, 0, -1);
+#endif
+
     FD fd;
     jlong cur = jlong_zero;
     jlong end = jlong_zero;
@@ -125,6 +133,10 @@ Java_java_io_RandomAccessFile_length(JNIEnv *env, jobject this) {
 JNIEXPORT void JNICALL
 Java_java_io_RandomAccessFile_seek(JNIEnv *env,
                     jobject this, jlong pos) {
+#ifdef IO_FILE_MONITOR
+    IO_FILE_MONITOR(env, this, raf_fd, 0, );
+#endif
+
 
     FD fd;
 
@@ -144,6 +156,10 @@ JNIEXPORT void JNICALL
 Java_java_io_RandomAccessFile_setLength(JNIEnv *env, jobject this,
                                         jlong newLength)
 {
+#ifdef IO_FILE_MONITOR
+    IO_FILE_MONITOR(env, this, raf_fd, 0, );
+#endif
+
     FD fd;
     jlong cur;
 

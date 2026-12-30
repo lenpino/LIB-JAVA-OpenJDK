@@ -1,9 +1,11 @@
 # F3 cancellation contracts and LIBCx qualification
 
 On 2026-12-30 the owner approved the large-offset validation and regular
-file channels. F3-A04 still has a pending-read cancellation gap and
-F3-A05 still requires a mapping backend qualified on ArcaOS. The approved
-F2 JVM remains frozen.
+file channels. The owner subsequently approved the isolated LIBCx
+positioned-I/O results and requested integration with ordinary I/O and
+concurrent close. F3-A04 still has an inherited-pipe cancellation gap,
+and F3-A05 still requires mapping qualification. The approved F2 JVM
+remains frozen.
 [Regular-file evidence](F3-console-files-and-tools.md#regular-file-channels-and-offsets)
 
 ## Cancellation and stream ownership
@@ -35,10 +37,8 @@ absolute path. Four Java threads called its exported `pread` and
 `pwrite` concurrently on one kLIBC descriptor. Two reader lanes checked
 an immutable block and two writer lanes repeatedly wrote disjoint
 blocks. The 8,000 positioned calls passed, the final blocks matched and
-the ordinary descriptor position remained at byte 7. This qualifies the
-specific positioned workload as a candidate for F3. Integration still
-requires mixed positioned and ordinary JDK I/O and shared-close tests.
-The production dispatcher and its library selection are unchanged.
+the ordinary descriptor position remained at byte 7. The owner accepted
+this control as the basis for regular-file integration.
 [LIBCx positioning documentation](https://github.com/bitwiseworks/libcx#libcx---klibc-extension-library)
 
 The same process inspected each thread's OS/2 TIB exception chain and
@@ -62,22 +62,50 @@ unchanged launcher/JVM pair.
 [LIBCx exception dispatch](https://github.com/bitwiseworks/libcx/blob/master/src/main.c) ·
 [Mapping startup and thread requirements](https://github.com/bitwiseworks/libcx#notes-on-mmap-usage)
 
-## Scope of a mapping integration proposal
+## Regular-file integration
 
-Keep the current mapping guard active. If LIBCx remains the backend
-choice, qualify its supported startup hook in the launcher first. For
-a worker that still lacks the handler, the narrowly scoped VM option is
-a separate mapping-enabled candidate that routes the OS/2 thread-entry
-path through LIBCx's supported wrapper. That option requires explicit
-approval before implementation and preserves the approved F2 binary.
-Limit qualification to handler order and forwarding, JNI entry and
-thread exit, the existing F2 guard regression, and the F3 read-only,
-shared and private mapping cases. Shared `force()` must exercise
-synchronous writeback through `msync(MS_SYNC)`. Recheck stack creation,
-FPU setup and the exception chain with the wrapper in the selected
-candidate. No VM change is needed for the positioned-I/O control.
-[Mapping acceptance](../especificaciones/F3-console-jdk-acceptance.md) ·
-[F2 worker baseline](F2-native-thread-probes.md)
+`jnio.dll` binds its 64-bit `pread` and `pwrite` calls directly to
+`LIBCX0`. The Java `FileDescriptor` shared by `java.io` and NIO now
+serializes regular-file I/O and protects the descriptor through native
+close. Ordinary operations retain the kLIBC path. An inherited pipe
+releases the monitor before entering blocking I/O. Coordination applies
+to callers sharing that Java descriptor object.
+[Regular-file guard](../../openjdk/jdk/src/os2/native/common/file_descriptor_monitor.h) ·
+[LIBCx import binding](../../tools/f3/link-file-channel.sh)
+
+The ArcaOS candidate passed 4,096 calls each to ordinary read, ordinary
+write, positioned read and positioned write in a two-thread workload.
+It verified cursor preservation, data readback and positioned EOF at
+4 GiB. The existing regular-channel and ordinary-file fixtures also
+passed under the watchdog. The close fixture held the Java descriptor
+monitor to model the protected section of a regular operation. Close
+marked the channel closed, waited to retire the descriptor, then returned
+with the descriptor invalid. An ordinary read afterward raised
+`IOException`, and repeated close succeeded. The fixture isolates the
+close ordering from operating-system I/O latency. Pending anonymous-pipe
+read cancellation remains open under F3-A04.
+[Mixed I/O and close fixture](../../test/f3/ConcurrentFileChannels.java) ·
+[Regular channel regression](../../test/f3/ConsoleFileChannels.java) ·
+[Ordinary file regression](../../test/f3/ConsoleFileIO.java)
+
+The isolated SDK loaded `LIBCX0.DLL` from its own JRE `bin` directory.
+Its SHA-256 matched the approved positioning control. The snapshots had
+no Odin modules. That observation leaves the strict eComStation campaign
+pending. The JVM matched the archived F2 SHA-256 before and after testing.
+The weak prelinker reported both local aliases as unresolved. The final
+LX fixups resolved each to LIBCX0, and the watchdog run exercised both
+imports. The mapping guard regression rejected an unqualified map and
+preserved file size and position.
+The two rebuilt JDK libraries, import inspection, build inputs, module
+snapshots and watchdog results are retained in
+`LIB-JAVA-OpenJDK-F3-evidence/libcx-regular-integration-20261230`.
+
+## Mapping proposal
+
+The mapping guard stays enabled. The isolated relink proposal defines
+the expected JVM import change, launcher startup, borrowed JNI coverage,
+mapping acceptance and rollback. Relinking requires explicit approval.
+[LIBCx mapping qualification proposal](../especificaciones/F3-libcx-mapping-relink.md)
 
 Carry `poll` and `select` into the network backend review for sockets and
 regular-descriptor readiness. They do not replace the verified DOS

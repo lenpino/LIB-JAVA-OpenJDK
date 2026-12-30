@@ -44,3 +44,10 @@ jlong convertLongReturnVal(JNIEnv *env, jlong n, jboolean reading);
 /* Defined in Net.c */
 
 jint handleSocketError(JNIEnv *env, jint errorValue);
+
+#ifdef __OS2__
+#include "file_descriptor_monitor.h"
+extern jfieldID fd_fdID;
+#define NIO_FILE_MONITOR(env, descriptor, closing, error_result) \
+    OS2_FILE_MONITOR(env, descriptor, fd_fdID, closing, error_result)
+#endif

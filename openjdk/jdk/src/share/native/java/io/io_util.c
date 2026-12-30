@@ -37,6 +37,10 @@
 
 jint
 readSingle(JNIEnv *env, jobject this, jfieldID fid) {
+#ifdef IO_FILE_MONITOR
+    IO_FILE_MONITOR(env, this, fid, 0, -1);
+#endif
+
     jint nread;
     char ret;
     FD fd = GET_FD(this, fid);
@@ -76,6 +80,10 @@ jint
 readBytes(JNIEnv *env, jobject this, jbyteArray bytes,
           jint off, jint len, jfieldID fid)
 {
+#ifdef IO_FILE_MONITOR
+    IO_FILE_MONITOR(env, this, fid, 0, -1);
+#endif
+
     jint nread;
     char stackBuf[BUF_SIZE];
     char *buf = NULL;
@@ -128,6 +136,10 @@ readBytes(JNIEnv *env, jobject this, jbyteArray bytes,
 
 void
 writeSingle(JNIEnv *env, jobject this, jint byte, jfieldID fid) {
+#ifdef IO_FILE_MONITOR
+    IO_FILE_MONITOR(env, this, fid, 0, );
+#endif
+
     // Discard the 24 high-order bits of byte. See OutputStream#write(int)
     char c = (char) byte;
     jint n;
@@ -148,6 +160,10 @@ void
 writeBytes(JNIEnv *env, jobject this, jbyteArray bytes,
            jint off, jint len, jfieldID fid)
 {
+#ifdef IO_FILE_MONITOR
+    IO_FILE_MONITOR(env, this, fid, 0, );
+#endif
+
     jint n;
     char stackBuf[BUF_SIZE];
     char *buf = NULL;

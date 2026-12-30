@@ -31,6 +31,7 @@
 
 #ifdef __OS2__
 #include <unistd.h>
+#include "file_descriptor_monitor.h"
 #endif
 
 /*******************************************************************/
@@ -55,6 +56,10 @@ Java_java_io_FileDescriptor_initIDs(JNIEnv *env, jclass fdClass) {
 
 JNIEXPORT void JNICALL
 Java_java_io_FileDescriptor_sync(JNIEnv *env, jobject this) {
+#ifdef __OS2__
+    OS2_FILE_MONITOR(env, this, IO_fd_fdID, 0, );
+#endif
+
     int fd = (*env)->GetIntField(env, this, IO_fd_fdID);
 #ifdef __OS2__
     /* The native console profile owns a kLIBC file descriptor. */

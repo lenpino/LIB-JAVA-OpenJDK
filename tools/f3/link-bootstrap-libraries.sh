@@ -18,7 +18,7 @@ zip_src=$shared/java/util/zip
 flags=(-O2 -Wall -Wno-unused -Werror=implicit-function-declaration -Zomf -fgnu89-inline
        -DOS2EMX_PLAIN_CHAR -D_LITTLE_ENDIAN -D_EMX_SOURCE -D_LARGEFILE_SOURCE -D_FILE_OFFSET_BITS=64
        "-I$staged/os2/javavm/export" "-I$src/share/javavm/export" "-I$src/windows/javavm/export"
-       "-I$shared/common" "-I$src/windows/native/common" "-I$shared/java/lang"
+       "-I$os2/common" "-I$shared/common" "-I$src/windows/native/common" "-I$shared/java/lang"
        "-I$shared/java/io" "-I$solaris/java/io" "-I$src/solaris/native/java/util")
 cd "$out"
 
@@ -32,8 +32,15 @@ if [[ ${4:-all} != zip ]]; then
             *) java_objects+=("$obj") ;;
         esac
     done
+    shared_io_sources=()
+    for name in io_util FileInputStream RandomAccessFile; do
+        source="$staged/share/native/java/io/$name.c"
+        if [[ ! -f $source ]]; then source="$shared/java/io/$name.c"; fi
+        shared_io_sources+=("$source")
+    done
     for source in "$os2/common/jdk_util_md.c" "$os2/java/lang/bootstrap_md.c" \
-                  "$os2/java/io/FileSystem_md.c" "$os2/java/util/TimeZone_md.c" "$shared"/java/io/{io_util,FileInputStream,RandomAccessFile}.c \
+                  "$os2/java/io/FileSystem_md.c" "$os2/java/util/TimeZone_md.c" \
+                  "${shared_io_sources[@]}" \
                   "$solaris"/java/io/{io_util_md,FileDescriptor_md,FileInputStream_md,FileOutputStream_md,RandomAccessFile_md}.c; do
         name=${source##*/}
         gcc "${flags[@]}" "-I$java/CClassHeaders" -c "$source" -o "${name%.c}.obj"
