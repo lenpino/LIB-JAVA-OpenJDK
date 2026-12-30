@@ -163,7 +163,8 @@ are archived separately in
 
 ## Regular-file channels and offsets
 
-The owner approved the native `RandomAccessFile.setLength()` correction.
+The owner approved the native `RandomAccessFile.setLength()` correction and
+subsequently approved the large-offset and regular-channel results.
 The separate Java offset probe sought to 2,147,483,685, 4,294,967,333
 and 8,589,934,629 on ArcaOS. Each position round-tripped, reading there
 returned EOF and the original one-byte file retained its size and content.
@@ -218,3 +219,6 @@ historical control. [LIBCx mapping requirements](https://github.com/bitwiseworks
 
 The separate evidence archive is
 `LIB-JAVA-OpenJDK-F3-evidence/console-channel-20261230`.
+
+The [LIBCx and cancellation assessment](F3-libcx-and-cancellation.md) records
+the worker exception chains and concurrent positioned-I/O control.
